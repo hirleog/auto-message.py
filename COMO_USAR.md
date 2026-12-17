@@ -1,0 +1,106 @@
+# Disparador Tudü
+
+Envia uma mensagem pelo WhatsApp Web, com vídeo (.mp4) ou imagem (.jpg, .png) opcional.\nSem anexo, use o modelo **Só texto** ou escreva a sua. **Remover anexo** volta para só texto.\nPara imagem, use o modelo **Para imagem** ou escreva a sua: os outros modelos falam em vídeo.
+
+## Planilha
+
+Primeira linha com os títulos, uma pessoa por linha, na primeira aba. Aceita `.xlsx`, `.xls` e `.csv`.
+
+| nome           | telefone         |
+|----------------|------------------|
+| Maria da Silva | (31) 99999-0000  |
+
+- Pode ter outras colunas (e-mail, CPF etc.), em qualquer ordem: são ignoradas.
+- Títulos aceitos para o telefone: os que contêm `telefone`, `celular` ou `whatsapp`, além de `fone` e `número`.
+  Se houver duas colunas de telefone, **os dois números recebem**.
+- **telefone** é obrigatório: DDD + número, com ou sem +55 e pontuação.
+- **nome** é usado no `{nome}` da mensagem (só o primeiro nome). Sem nome, a saudação sai sem ele.
+- Faça uma planilha para clientes e outra para prestadores.
+- O botão **Baixar planilha modelo** cria o arquivo pronto.
+
+## Teste com um número
+
+1. Abra `dist\TuduDisparador.exe`.
+2. Escolha Cliente ou Prestador, a mensagem e o arquivo.
+3. Em **Testar antes**, digite o nome e o número e clique em **Enviar teste**.
+4. Na primeira vez, escaneie o QR Code (no celular: WhatsApp > Aparelhos conectados).
+
+Confira no celular se chegaram o arquivo e a mensagem como legenda.
+O teste não entra no relatório e não bloqueia um envio posterior.
+
+## Envio para a lista
+
+Escolha a planilha e clique em **Enviar para a lista**. O robô:
+
+- pede confirmação com público, mensagem, arquivo e quantidade;
+- espera de 10 a 30 segundos entre contatos, variando a cada vez;
+- respeita o **Máximo desta vez** (padrão 50);
+- pula quem já recebeu o mesmo arquivo (pelo nome) ou, sem anexo, a mesma mensagem;
+- para após 3 problemas seguidos.
+
+### Usar o computador durante o envio
+
+Pode usar normalmente: o robô não mexe no mouse, no teclado nem no Ctrl+C. Ele abre uma janela própria
+do Chrome, que pode ficar minimizada ou atrás das outras. Use o seu Chrome de sempre para o resto.
+
+- Não feche nem clique dentro da janela do robô, e mantenha o programa Disparador aberto.
+- Não deixe o computador suspender ou desligar (bloquear a tela com Win+L costuma funcionar).
+- Não abra um segundo Disparador ao mesmo tempo.
+
+O relatório fica em `registros\envios.csv`, ao lado do `.exe`. Status **não confirmado** significa
+que é preciso conferir no WhatsApp; o robô não reenvia sozinho.
+
+## Fila do dia (automática)
+
+O dashboard monta a fila (tela **Fila de ativação**) e o robô busca sozinho.
+
+**Uma vez só**
+1. A API do dashboard precisa da variável `ROBO_ATIVACAO_CHAVE` (texto aleatório com 32 caracteres ou mais)
+   e da tabela criada pelo script `scripts/sql/2026-12-ativacao-contatos.sql`.
+2. No robô, clique em **Configurar acesso** e preencha o `robo.json`: `endereco` da API, a mesma `chave` e o
+   `limite` de envios por dia. Não compartilhe esse arquivo.
+3. Faça o login no WhatsApp pelo robô (QR Code) e clique em **Buscar fila agora** para conferir.
+4. Coloque o horário e clique em **Agendar todo dia**.
+
+**Para o envio diário acontecer**, o computador precisa estar ligado, sem suspender, com o usuário do
+Windows conectado (a tela pode estar bloqueada) e o Disparador fechado no horário. Em notebook, deixe na tomada.
+
+O que ele faz: envia de segunda a sábado, das 8h às 20h, não chama o mesmo número de novo por 3 dias,
+grava o andamento em `registros\fila-AAAA-MM-DD.log` e fecha sozinho. A fila vai sem anexo.
+
+Sem a chave no servidor, dá para usar na mão: baixe a planilha no dashboard e importe em **Escolher planilha**.
+
+## Levar para outro computador
+
+1. Copie só o `dist\TuduDisparador.exe` (pendrive ou Google Drive) para uma pasta própria, por exemplo
+   `C:\TuduDisparador`.
+2. O outro computador precisa de Windows 10 ou 11, Google Chrome e internet. Não precisa de Python.
+3. Na primeira vez, o Windows pode mostrar "O Windows protegeu o computador", porque o programa não tem
+   assinatura digital: **Mais informações > Executar assim mesmo**. Antivírus também pode reclamar.
+4. Para conferir o computador sem enviar nada, rode `TuduDisparador.exe --autoteste` e abra
+   `registros\autoteste.txt`.
+5. Leia o QR Code lá. O login não vai junto com o arquivo.
+
+Se quiser que o outro computador não repita quem já recebeu, copie também a pasta `registros`.
+
+## Novos modelos e públicos
+
+Na primeira execução é criado o `modelos.json` ao lado do `.exe`. Edite no Bloco de Notas: para um novo
+modelo, adicione em `modelos`; para um novo cenário, adicione um item em `publicos` (`id`, `nome`,
+`cor`, `modelos`). Use `\n` para quebrar linha. Apagar o arquivo volta aos modelos originais.
+
+## Se parar de funcionar
+
+O WhatsApp muda o layout de vez em quando. O robô salva uma foto da tela em `registros\diagnostico`;
+com esses arquivos dá para ajustar os `SELETORES` em `whatsapp.py` e gerar o executável de novo:
+
+```powershell
+.\gerar_executavel.ps1
+```
+
+As fotos podem mostrar conversas e contatos, então compartilhe com cuidado.
+
+## Cuidado com bloqueio
+
+O WhatsApp pode banir números que fazem disparo automatizado. Envie só para quem tem cadastro na Tudü,
+comece com poucos por dia e atenda quem responder SAIR (tire da planilha).

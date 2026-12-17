@@ -1,0 +1,6 @@
+selenium
+openpyxl
+xlrd
+customtkinter
+pillow
+pyinstaller

@@ -1,0 +1,104 @@
+"""Fila diária: busca no dashboard quem chamar, devolve o resultado e agenda a execução no Windows."""
+import json
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime
+from urllib.parse import urlparse
+
+from dados import Contato, formatar_telefone, pasta_do_programa
+
+TAREFA = "TuduDisparadorFila"
+DIAS_ENTRE_CONTATOS = 3
+PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50}
+
+
+def arquivo_de_configuracao():
+    arquivo = pasta_do_programa() / "robo.json"
+    if not arquivo.exists():
+        arquivo.write_text(json.dumps(PADRAO, indent=2), encoding="utf-8")
+    return arquivo
+
+
+def configuracao() -> dict:
+    try:
+        cfg = {**PADRAO, **json.loads(arquivo_de_configuracao().read_text(encoding="utf-8-sig"))}
+        cfg["limite"] = max(1, int(cfg["limite"]))
+        return cfg
+    except (ValueError, TypeError):
+        raise RuntimeError("O arquivo robo.json está com erro. Corrija ou apague o arquivo.")
+
+
+def dentro_do_horario(agora: datetime = None) -> bool:
+    """Segunda a sábado, das 8h às 20h."""
+    agora = agora or datetime.now()
+    return agora.weekday() != 6 and 8 <= agora.hour < 20
+
+
+def _chamar(cfg: dict, caminho: str, corpo: dict = None) -> dict:
+    endereco = str(cfg["endereco"]).rstrip("/")
+    partes = urlparse(endereco)
+    if partes.scheme != "https" and partes.hostname not in ("localhost", "127.0.0.1"):
+        raise RuntimeError("O endereço no robo.json precisa começar com https://")
+    if not cfg["chave"]:
+        raise RuntimeError('Falta a chave do robô. Clique em "Configurar acesso" e preencha "chave".')
+    pedido = urllib.request.Request(
+        endereco + caminho,
+        data=None if corpo is None else json.dumps(corpo).encode("utf-8"),
+        headers={"x-robo-chave": cfg["chave"], "Content-Type": "application/json", "User-Agent": "TuduDisparador"},
+    )
+    try:
+        with urllib.request.urlopen(pedido, timeout=60) as resposta:
+            return json.loads(resposta.read().decode("utf-8"))
+    except urllib.error.HTTPError as erro:
+        motivo = {401: "a chave foi recusada ou não está configurada no servidor",
+                  404: "a fila ainda não foi publicada neste endereço"}.get(erro.code, f"erro {erro.code}")
+        raise RuntimeError(f"Não consegui falar com o dashboard: {motivo}.")
+    except (urllib.error.URLError, TimeoutError, ValueError) as erro:
+        raise RuntimeError(f"Não consegui falar com o dashboard: {getattr(erro, 'reason', erro)}")
+
+
+def buscar(cfg: dict) -> list:
+    contatos = []
+    for i in _chamar(cfg, "/robo/fila-ativacao")["itens"]:
+        numero = formatar_telefone(i["telefone"])
+        if numero and i["mensagem"]:
+            contatos.append(Contato(i.get("nome") or "", numero, i["mensagem"], i["publico"], i["situacao"],
+                                    str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or "")))
+    return contatos
+
+
+def devolver(cfg: dict, contato: Contato, status: str):
+    _chamar(cfg, "/robo/fila-ativacao/resultado", {"itens": [{
+        "publico": contato.publico, "telefone": contato.numero, "situacao": contato.situacao,
+        "id_pedido": contato.pedido or None, "pessoa_id": int(contato.pessoa) if contato.pessoa.isdigit() else None,
+        "status": status,
+    }]})
+
+
+# ---------------------------------------------------------------- agendamento
+
+def _schtasks(*argumentos):
+    resultado = subprocess.run(["schtasks", *argumentos], capture_output=True, text=True, errors="replace",
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if resultado.returncode != 0:
+        raise RuntimeError((resultado.stderr or resultado.stdout).strip() or "O Windows recusou o agendamento.")
+
+
+def agendar(horario: str):
+    """Cria a tarefa diária do Windows que abre este programa em modo automático."""
+    try:
+        datetime.strptime(horario, "%H:%M")
+    except ValueError:
+        raise RuntimeError("Use o horário no formato 09:00.")
+    if not 8 <= int(horario[:-3]) < 20:
+        raise RuntimeError("Escolha um horário entre 08:00 e 19:59.")
+    if not getattr(sys, "frozen", False):
+        raise RuntimeError("O agendamento só funciona no TuduDisparador.exe.")
+    _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", TAREFA, "/ST", horario.zfill(5),
+              "/TR", f'"{sys.executable}" --fila-do-dia')
+
+
+def cancelar_agendamento():
+    _schtasks("/Delete", "/F", "/TN", TAREFA)
