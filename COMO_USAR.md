@@ -115,4 +115,4 @@ As fotos podem mostrar conversas e contatos, então compartilhe com cuidado.
 ## Cuidado com bloqueio
 
 O WhatsApp pode banir números que fazem disparo automatizado. Envie só para quem tem cadastro na Tudü,
-comece com poucos por dia e atenda quem responder SAIR (tire da planilha).
+comece com poucos por dia e tire da planilha quem pedir para não receber mais.

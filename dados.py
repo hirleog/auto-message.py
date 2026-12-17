@@ -51,7 +51,6 @@ def proxima_pausa(anteriores=()) -> float:
 
 _CLIENTE = "https://use-tudu.com.br/"
 _PRESTADOR = "https://use-tudu.com.br/tudu-professional"
-_SAIR = "Se não quiser receber nossas mensagens, é só responder SAIR."
 
 MODELOS_PADRAO = {
     "publicos": [
@@ -65,31 +64,31 @@ MODELOS_PADRAO = {
                     "texto": "Olá, {nome}! Aqui é da Tudü 💜\n\n"
                              "Preparamos um vídeo rápido mostrando como pedir um serviço na nossa plataforma "
                              "e receber orçamentos de prestadores.\n\n"
-                             f"Acesse: {_CLIENTE}\n\n{_SAIR}",
+                             f"Acesse: {_CLIENTE}",
                 },
                 {
                     "nome": "Precisando de um serviço?",
                     "texto": "Oi, {nome}! Precisando de algum serviço em casa? 🔧\n\n"
                              "Veja no vídeo como é simples: você descreve o que precisa, recebe os orçamentos "
                              "e conversa com o prestador pela Tudü.\n\n"
-                             f"Faça seu pedido: {_CLIENTE}\n\n{_SAIR}",
+                             f"Faça seu pedido: {_CLIENTE}",
                 },
                 {
                     "nome": "Para imagem",
                     "texto": "Olá, {nome}! Aqui é da Tudü 💜\n\n"
                              "Veja na imagem como pedir um serviço na nossa plataforma e receber orçamentos.\n\n"
-                             f"Acesse: {_CLIENTE}\n\n{_SAIR}",
+                             f"Acesse: {_CLIENTE}",
                 },
                 {
                     "nome": "Só texto",
                     "texto": "Olá, {nome}! Aqui é da Tudü 💜\n\n"
                              "Precisando de um serviço? Faça seu pedido e receba orçamentos de prestadores.\n\n"
-                             f"Acesse: {_CLIENTE}\n\n{_SAIR}",
+                             f"Acesse: {_CLIENTE}",
                 },
                 {
                     "nome": "Curto",
                     "texto": "Oi, {nome}! Neste vídeo a gente mostra como usar a Tudü. "
-                             f"Qualquer dúvida, é só chamar 😊\n\n{_SAIR}",
+                             f"Qualquer dúvida, é só chamar 😊",
                 },
             ],
         },
@@ -103,31 +102,31 @@ MODELOS_PADRAO = {
                     "texto": "Olá, {nome}! Aqui é da Tudü 💜\n\n"
                              "Assista ao vídeo e veja como usar a plataforma para encontrar pedidos "
                              "e enviar suas propostas.\n\n"
-                             f"Acesse: {_PRESTADOR}\n\n{_SAIR}",
+                             f"Acesse: {_PRESTADOR}",
                 },
                 {
                     "nome": "Chamada para voltar",
                     "texto": "Oi, {nome}! Faz um tempo que a gente não se fala 👋\n\n"
                              "Gravamos um vídeo mostrando o passo a passo para você enviar propostas "
                              "e conquistar mais clientes pela Tudü.\n\n"
-                             f"Entre aqui: {_PRESTADOR}\n\n{_SAIR}",
+                             f"Entre aqui: {_PRESTADOR}",
                 },
                 {
                     "nome": "Para imagem",
                     "texto": "Olá, {nome}! Aqui é da Tudü 💜\n\n"
                              "Veja na imagem como usar a plataforma para enviar propostas e conquistar clientes.\n\n"
-                             f"Acesse: {_PRESTADOR}\n\n{_SAIR}",
+                             f"Acesse: {_PRESTADOR}",
                 },
                 {
                     "nome": "Só texto",
                     "texto": "Olá, {nome}! Aqui é da Tudü 💜\n\n"
                              "Entre na plataforma para ver os pedidos e enviar suas propostas.\n\n"
-                             f"Acesse: {_PRESTADOR}\n\n{_SAIR}",
+                             f"Acesse: {_PRESTADOR}",
                 },
                 {
                     "nome": "Curto",
                     "texto": "Oi, {nome}! Neste vídeo a gente mostra como usar a Tudü como prestador. "
-                             f"Qualquer dúvida, é só chamar 😊\n\n{_SAIR}",
+                             f"Qualquer dúvida, é só chamar 😊",
                 },
             ],
         },
