@@ -77,7 +77,10 @@ Sem a chave no servidor, dá para usar na mão: baixe a planilha no dashboard e 
 
 Quando o administrador aprova os documentos no dashboard, o prestador entra na fila do dia seguinte e recebe o
 vídeo uma única vez. O vídeo fica em `midias\\tutorial-prestador.mp4`, ao lado do programa. Para trocar o vídeo,
-substitua o arquivo mantendo o mesmo nome. Ao levar o programa para outro computador, leve a pasta `midias`.
+substitua o arquivo mantendo o mesmo nome.
+
+O cliente novo segue a mesma regra: quem se cadastrou nos últimos 7 dias recebe `midias\\tutorial-cliente.mp4`
+uma única vez. Ao levar o programa para outro computador, leve a pasta `midias`.
 
 ## Levar para outro computador
 
