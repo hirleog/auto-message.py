@@ -73,6 +73,12 @@ grava o andamento em `registros\fila-AAAA-MM-DD.log` e fecha sozinho. A fila vai
 
 Sem a chave no servidor, dá para usar na mão: baixe a planilha no dashboard e importe em **Escolher planilha**.
 
+### Vídeo tutorial para prestadores aprovados
+
+Quando o administrador aprova os documentos no dashboard, o prestador entra na fila do dia seguinte e recebe o
+vídeo uma única vez. O vídeo fica em `midias\\tutorial-prestador.mp4`, ao lado do programa. Para trocar o vídeo,
+substitua o arquivo mantendo o mesmo nome. Ao levar o programa para outro computador, leve a pasta `midias`.
+
 ## Levar para outro computador
 
 1. Copie só o `dist\TuduDisparador.exe` (pendrive ou Google Drive) para uma pasta própria, por exemplo

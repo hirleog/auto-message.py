@@ -43,6 +43,11 @@ class Testes(unittest.TestCase):
             historico.registrar("cliente", c, "fila x", "enviado")
             self.assertEqual(historico.chamados_desde(3), {c.numero})
 
+    def test_midia_so_pelo_nome(self):
+        esperado = dados.pasta_do_programa() / "midias" / "segredo.txt"
+        self.assertEqual(dados.arquivo_de_midia("..\\..\\segredo.txt"), esperado)
+        self.assertEqual(dados.arquivo_de_midia("C:/x/segredo.txt"), esperado)
+
     def test_horario(self):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 9, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 20, 0)))

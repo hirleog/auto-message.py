@@ -24,7 +24,7 @@ IMAGENS = (".jpg", ".jpeg", ".png")
 ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
 COR_FILA = "#f80e6e"
 RESULTADOS = {"enviado": "✔ Enviado", "não confirmado": "? Conferir", "número inválido": "✖ Número inválido",
-              "erro": "✖ Falhou"}
+              "erro": "✖ Falhou", "sem anexo": "✖ Falta o vídeo"}
 
 
 def escurecer(cor: str, fator=0.85) -> str:
@@ -406,7 +406,8 @@ class App(ctk.CTk):
     def _atualizar_previa(self):
         anexo = self.video
         if self.aba == ABA_FILA:
-            contato, anexo = self._selecionado(), None
+            contato = self._selecionado()
+            anexo = contato.anexo if contato else None
             titulo = f"Mensagem para {contato.nome or contato.numero}" if contato else "Mensagem da fila"
             texto = contato.mensagem if contato else "Atualize a fila para ver as mensagens."
         elif self._modo_fila():
@@ -419,7 +420,9 @@ class App(ctk.CTk):
         self.previa_texto.delete("1.0", "end")
         self.previa_texto.insert("1.0", texto)
         self.previa_texto.configure(state="disabled")
-        if not anexo:
+        if anexo and self.aba == ABA_FILA and not dados.arquivo_de_midia(anexo).is_file():
+            rotulo = f"Falta o arquivo midias\\{Path(anexo).name}"
+        elif not anexo:
             rotulo = "Sem anexo: vai só o texto"
         elif Path(anexo).suffix.lower() in IMAGENS:
             rotulo = f"Imagem: {Path(anexo).name}"
@@ -751,7 +754,17 @@ class App(ctk.CTk):
                     self.fila.put(("log", "Passou do horário de envio. O restante fica para amanhã.", AVISO))
                     return
                 mensagem = contato.mensagem or dados.montar_mensagem(texto, contato.nome)
-                status = self.zap.enviar(contato.numero, mensagem, video)
+                arquivo = video
+                if contato.anexo:
+                    midia = dados.arquivo_de_midia(contato.anexo)
+                    if not midia.is_file():
+                        # Sem o vídeo, a mensagem não faz sentido: fica para a próxima, sem registrar nada.
+                        falhas += 1
+                        self.fila.put(("log", f"Não enviei para {rotulo}: falta o arquivo midias\\{midia.name}.", PERIGO))
+                        self.fila.put(("resultado", contato.numero, contato.situacao, "sem anexo"))
+                        continue
+                    arquivo = str(midia)
+                status = self.zap.enviar(contato.numero, mensagem, arquivo)
             except Cancelado:
                 raise
             except NumeroInvalido as erro:

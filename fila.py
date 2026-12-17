@@ -76,7 +76,7 @@ def buscar(cfg: dict) -> tuple:
         numero = formatar_telefone(i["telefone"])
         if numero and i["mensagem"]:
             contatos.append(Contato(i.get("nome") or "", numero, i["mensagem"], i["publico"], i["situacao"],
-                                    str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or ""), i.get("rotulo") or ""))
+                                    str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or ""), i.get("rotulo") or "", i.get("anexo") or ""))
     return contatos, bool(resposta.get("modo_teste"))
 
 

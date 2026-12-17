@@ -178,6 +178,7 @@ class Contato:
     pedido: str = ""
     pessoa: str = ""
     rotulo: str = ""  # motivo por extenso, para mostrar na tela
+    anexo: str = ""  # nome de um arquivo da pasta "midias" que acompanha a mensagem
 
 
 def formatar_telefone(valor):
@@ -223,6 +224,11 @@ def _ler_linhas(caminho: Path) -> list:
         livro.close()
 
 
+def arquivo_de_midia(nome: str) -> Path:
+    """Arquivo da pasta "midias", ao lado do programa. Só o nome vale: caminhos vindos de fora são ignorados."""
+    return pasta_do_programa() / "midias" / Path(str(nome).replace("\\", "/")).name
+
+
 def formatar_para_tela(numero: str) -> str:
     """5511999990000 vira (11) 99999-0000."""
     n = numero[2:] if numero.startswith("55") and len(numero) > 11 else numero
@@ -244,7 +250,7 @@ def ler_contatos(caminho):
     if not cols_tel:
         raise ValueError('Não achei a coluna de telefone. A primeira linha precisa ter "nome" e "telefone".')
 
-    extras = {c: cabecalho.index(c) for c in ("mensagem", "publico", "situacao", "pedido", "pessoa") if c in cabecalho}
+    extras = {c: cabecalho.index(c) for c in ("mensagem", "publico", "situacao", "pedido", "pessoa", "anexo") if c in cabecalho}
 
     contatos, vistos, invalidos, repetidos = [], set(), [], 0
     for numero_linha, linha in enumerate(linhas[1:], start=2):
