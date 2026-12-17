@@ -21,13 +21,14 @@ SUCESSO, AVISO, PERIGO = "#2e7d32", "#b26a00", "#d32f2f"
 MODO_MODELO, MODO_LIVRE = "Usar um modelo", "Escrever a minha"
 LIMITE_VIDEO_MB = 64
 IMAGENS = (".jpg", ".jpeg", ".png")
+TIPOS_DE_ANEXO = [("Imagem, vídeo ou PDF", "*.mp4 *.jpg *.jpeg *.png *.pdf"), ("Todos os arquivos", "*.*")]
 MOTIVOS_DE_CLIENTE = {"combinou_sem_pagar", "valor_sem_resposta", "pergunta_sem_resposta", "proposta_sem_resposta",
                       "tutorial_cliente", "pedido_sem_proposta",
                       "cliente_sem_pedido", "remarketing"}
 ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
 COR_FILA = "#f80e6e"
 RESULTADOS = {"enviado": "✔ Enviado", "não confirmado": "? Conferir", "número inválido": "✖ Número inválido",
-              "erro": "✖ Falhou", "sem anexo": "✖ Falta o vídeo"}
+              "erro": "✖ Falhou", "sem anexo": "✖ Falta o anexo"}
 
 
 def escurecer(cor: str, fator=0.85) -> str:
@@ -66,6 +67,10 @@ class App(ctk.CTk):
         self.contatos = []  # planilha do envio manual
         self.contatos_fila = []  # quem o dashboard mandou chamar
         self.fila_de_teste = False
+        try:
+            self.anexos = dict(fila_do_dia.configuracao().get("anexos") or {})
+        except RuntimeError:
+            self.anexos = {}  # o erro do robo.json aparece ao lado da chave
         self.desmarcados = set()  # posições da fila que o usuário desmarcou
         self.resultados = {}  # posição da fila -> o que aconteceu no envio
         self.buscando = False
@@ -195,7 +200,7 @@ class App(ctk.CTk):
         linha = ctk.CTkFrame(c, fg_color="transparent")
         linha.pack(fill="x", padx=18, pady=(0, 14))
         self._botao(linha, "Anexar arquivo", self._escolher_video).pack(side="left")
-        self.info_video = ctk.CTkLabel(linha, text="MP4, JPG ou PNG", font=self.fonte(12), text_color=SUAVE,
+        self.info_video = ctk.CTkLabel(linha, text="MP4, JPG, PNG ou PDF", font=self.fonte(12), text_color=SUAVE,
                                        anchor="w", justify="left", wraplength=320)
         self.info_video.pack(side="left", padx=10)
         self.botao_remover = self._botao(linha, "Remover anexo", self._remover_anexo, width=120,
@@ -356,11 +361,59 @@ class App(ctk.CTk):
             self.filtros[situacao] = caixa
             self.travaveis.append(caixa)
 
+        linha = ctk.CTkFrame(cartao, fg_color="transparent")
+        linha.pack(fill="x", padx=14, pady=(0, 10))
+        for texto, acao, largura in (("📎 Anexar aos motivos marcados", self._anexar_aos_marcados, 210),
+                                     ("Tirar anexo", self._tirar_anexo, 100)):
+            botao = self._botao(linha, texto, acao, width=largura, height=28)
+            botao.pack(side="left", padx=(0, 6))
+            self.travaveis.append(botao)
+        self.info_anexos = ctk.CTkLabel(linha, text="Opcional: imagem, vídeo ou PDF.", font=self.fonte(12),
+                                        text_color=SUAVE, anchor="w", justify="left", wraplength=230)
+        self.info_anexos.pack(side="left", padx=4)
+
     def _marcar_motivos(self, filtro):
         for situacao, caixa in self.filtros.items():
             caixa.select() if filtro(situacao) else caixa.deselect()
         self.desmarcados.clear()
         self._preencher_tabela()
+
+    def _anexar_aos_marcados(self):
+        motivos = [s for s, caixa in self.filtros.items() if caixa.get()]
+        if not motivos:
+            messagebox.showwarning("Nenhum motivo", "Marque os motivos que vão receber o anexo.")
+            return
+        caminho = filedialog.askopenfilename(title="Anexo para os motivos marcados", filetypes=TIPOS_DE_ANEXO)
+        if not caminho:
+            return
+        nomes = ", ".join(fila_do_dia.MOTIVOS[s] for s in motivos)
+        aviso = ("\n\nNos motivos de vídeo tutorial, ele substitui o tutorial."
+                 if any(s.startswith("tutorial_") for s in motivos) else "")
+        if not messagebox.askyesno("Confirmar anexo", f"Enviar \"{Path(caminho).name}\" para: {nomes}?{aviso}"):
+            return
+        self._gravar_anexo(motivos, caminho)
+
+    def _tirar_anexo(self):
+        self._gravar_anexo([s for s, caixa in self.filtros.items() if caixa.get()], None)
+
+    def _gravar_anexo(self, motivos, caminho):
+        try:
+            fila_do_dia.salvar_anexo(motivos, caminho)
+            self.anexos = dict(fila_do_dia.configuracao().get("anexos") or {})
+        except (RuntimeError, OSError) as erro:
+            messagebox.showerror("Anexo", str(erro))
+            return
+        self._mostrar_anexos()
+        self._atualizar_previa()
+
+    def _mostrar_anexos(self):
+        for situacao, caixa in self.filtros.items():
+            total = sum(1 for c in self.contatos_fila if c.situacao == situacao)
+            clipe = " 📎" if situacao in self.anexos else ""
+            caixa.configure(text=f"{fila_do_dia.MOTIVOS[situacao]} ({total}){clipe}")
+        nomes = sorted({n.removeprefix("anexo-") for n in self.anexos.values()})
+        self.info_anexos.configure(text=f"📎 {', '.join(nomes)}" if nomes else "Opcional: imagem, vídeo ou PDF.",
+                                   text_color=SUCESSO if nomes else SUAVE)
 
     def _motivos_marcados(self):
         """None quando todos estão marcados."""
@@ -372,7 +425,8 @@ class App(ctk.CTk):
                 if c.situacao not in self.filtros or self.filtros[c.situacao].get()]
 
     def _marcados(self) -> list:
-        return [self.contatos_fila[i] for i in self._visiveis() if i not in self.desmarcados]
+        return [fila_do_dia.com_anexo(self.contatos_fila[i], self.anexos)
+                for i in self._visiveis() if i not in self.desmarcados]
 
     def _preencher_tabela(self):
         self.tabela.delete(*self.tabela.get_children())
@@ -486,7 +540,7 @@ class App(ctk.CTk):
         anexo = self.video
         if self.aba == ABA_FILA:
             contato = self._selecionado()
-            anexo = contato.anexo if contato else None
+            anexo = fila_do_dia.com_anexo(contato, self.anexos).anexo if contato else None
             titulo = f"Mensagem para {contato.nome or contato.numero}" if contato else "Mensagem da fila"
             texto = contato.mensagem if contato else "Atualize a fila para ver as mensagens."
         elif self._modo_fila():
@@ -510,6 +564,8 @@ class App(ctk.CTk):
             rotulo = "Sem anexo: vai só o texto"
         elif Path(anexo).suffix.lower() in IMAGENS:
             rotulo = f"Imagem: {Path(anexo).name}"
+        elif Path(anexo).suffix.lower() == ".pdf":
+            rotulo = f"📄  {Path(anexo).name}"
         else:
             rotulo = f"▶  {Path(anexo).name}"
         self.previa_video.configure(text=rotulo)
@@ -546,7 +602,7 @@ class App(ctk.CTk):
     def _escolher_video(self):
         caminho = filedialog.askopenfilename(
             title="Vídeo ou imagem de ativação",
-            filetypes=[("Vídeo ou imagem", "*.mp4 *.jpg *.jpeg *.png")])
+            filetypes=TIPOS_DE_ANEXO)
         if not caminho:
             return
         tamanho = os.path.getsize(caminho) / 1_048_576
@@ -560,7 +616,7 @@ class App(ctk.CTk):
 
     def _remover_anexo(self):
         self.video = None
-        self.info_video.configure(text="MP4, JPG ou PNG", text_color=SUAVE)
+        self.info_video.configure(text="MP4, JPG, PNG ou PDF", text_color=SUAVE)
         self.botao_remover.pack_forget()
         self._atualizar_previa()
 
@@ -599,9 +655,7 @@ class App(ctk.CTk):
     def _aplicar_fila(self, contatos, teste):
         self.contatos_fila, self.fila_de_teste = contatos, teste
         self.desmarcados, self.resultados = set(), {}
-        for situacao, caixa in self.filtros.items():
-            total = sum(1 for c in contatos if c.situacao == situacao)
-            caixa.configure(text=f"{fila_do_dia.MOTIVOS[situacao]} ({total})")
+        self._mostrar_anexos()
         clientes = sum(1 for c in contatos if c.publico == "cliente")
         resumo = f"{len(contatos)} pessoa(s): {clientes} cliente(s) e {len(contatos) - clientes} prestador(es)."
         if teste:
@@ -695,7 +749,8 @@ class App(ctk.CTk):
             else:
                 cfg = fila_do_dia.configuracao()
                 self._aplicar_fila(*fila_do_dia.buscar(cfg))
-                escolhidos = fila_do_dia.filtrar_por_motivo(self.contatos_fila, cfg["motivos"])
+                escolhidos = [fila_do_dia.com_anexo(c, self.anexos)
+                              for c in fila_do_dia.filtrar_por_motivo(self.contatos_fila, cfg["motivos"])]
                 lote = self._sem_chamados_recentes(escolhidos)[:cfg["limite"]]
                 if not lote:
                     self._escrever("Ninguém novo para chamar hoje.", SUCESSO)

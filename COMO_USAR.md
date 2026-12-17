@@ -88,6 +88,12 @@ Na aba **Fila do dia**, marque os motivos (ou use **Só clientes** e **Só prest
 pessoas na lista. **Enviar selecionados** manda na hora. Ao clicar em **Agendar**, os motivos marcados passam a ser
 os do envio automático; pessoas desmarcadas não ficam gravadas. Para mudar os motivos, marque e agende de novo.
 
+### Anexo por motivo (opcional)
+
+Marque os motivos, clique em **📎 Anexar aos motivos marcados** e escolha uma imagem, um vídeo ou um PDF. O arquivo é
+copiado para a pasta `midias` e vale no botão de enviar e no envio agendado, até você clicar em **Tirar anexo** (com
+os mesmos motivos marcados). Cada pessoa recebe um arquivo só: nos motivos de tutorial, o seu substitui o vídeo.
+
 ## Levar para outro computador
 
 1. Copie só o `dist\TuduDisparador.exe` (pendrive ou Google Drive) para uma pasta própria, por exemplo

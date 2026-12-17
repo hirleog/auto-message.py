@@ -53,6 +53,11 @@ class Testes(unittest.TestCase):
         self.assertEqual(fila.filtrar_por_motivo(lista, None), lista)
         self.assertEqual(fila.filtrar_por_motivo(lista, ["documento_recusado"]), lista[:1])
 
+    def test_anexo_por_motivo(self):
+        contato = dados.Contato("A", "1", situacao="tutorial_cliente", anexo="tutorial-cliente.mp4")
+        self.assertEqual(fila.com_anexo(contato, {}), contato)
+        self.assertEqual(fila.com_anexo(contato, {"tutorial_cliente": "anexo-x.pdf"}).anexo, "anexo-x.pdf")
+
     def test_horario(self):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 9, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 20, 0)))

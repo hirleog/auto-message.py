@@ -1,5 +1,8 @@
 """Fila diária: busca no dashboard quem chamar, devolve o resultado e agenda a execução no Windows."""
+import dataclasses
 import json
+import shutil
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -8,6 +11,7 @@ import urllib.request
 from datetime import datetime
 from urllib.parse import urlparse
 
+import dados
 from dados import Contato, formatar_telefone, pasta_do_programa
 
 TAREFA = "TuduDisparadorFila"
@@ -28,7 +32,7 @@ MOTIVOS = {
     "cliente_sem_pedido": "Cliente sem pedido",
     "remarketing": "Já contratou: chamar de novo",
 }
-PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None}
+PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None, "anexos": {}}
 
 
 def arquivo_de_configuracao():
@@ -52,6 +56,32 @@ def salvar_motivos(motivos):
     cfg = configuracao()
     cfg["motivos"] = motivos
     arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def salvar_anexo(situacoes: list, caminho) -> None:
+    """Liga um arquivo aos motivos (ou tira, com caminho None). A cópia fica em midias, para o envio agendado achar."""
+    cfg = configuracao()
+    anexos = dict(cfg.get("anexos") or {})
+    if caminho:
+        origem = Path(caminho)
+        # O prefixo evita que um arquivo do usuário sobrescreva os vídeos de tutorial.
+        nome = origem.name if origem.name.startswith("anexo-") else f"anexo-{origem.name}"
+        destino = dados.arquivo_de_midia(nome)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        if origem.resolve() != destino.resolve():
+            shutil.copy2(origem, destino)
+        anexos.update({s: nome for s in situacoes})
+    else:
+        for situacao in situacoes:
+            anexos.pop(situacao, None)
+    cfg["anexos"] = anexos
+    arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def com_anexo(contato, anexos: dict):
+    """O arquivo escolhido para o motivo vale no lugar do que veio na fila."""
+    nome = anexos.get(contato.situacao)
+    return dataclasses.replace(contato, anexo=nome) if nome else contato
 
 
 def filtrar_por_motivo(contatos: list, motivos) -> list:
