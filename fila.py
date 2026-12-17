@@ -59,14 +59,16 @@ def _chamar(cfg: dict, caminho: str, corpo: dict = None) -> dict:
         raise RuntimeError(f"Não consegui falar com o dashboard: {getattr(erro, 'reason', erro)}")
 
 
-def buscar(cfg: dict) -> list:
+def buscar(cfg: dict) -> tuple:
+    """Devolve os contatos e se o servidor está em modo de teste (sem intervalo entre avisos)."""
     contatos = []
-    for i in _chamar(cfg, "/robo/fila-ativacao")["itens"]:
+    resposta = _chamar(cfg, "/robo/fila-ativacao")
+    for i in resposta["itens"]:
         numero = formatar_telefone(i["telefone"])
         if numero and i["mensagem"]:
             contatos.append(Contato(i.get("nome") or "", numero, i["mensagem"], i["publico"], i["situacao"],
                                     str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or "")))
-    return contatos
+    return contatos, bool(resposta.get("modo_teste"))
 
 
 def devolver(cfg: dict, contato: Contato, status: str):

@@ -57,6 +57,7 @@ class App(ctk.CTk):
         self.publicos = dados.carregar_modelos()
         self.publico = self.publicos[0]
         self.contatos = []
+        self.fila_de_teste = False
         self.video = None
         self.texto_livre = "Olá, {nome}! "
         self.historico = dados.Historico()
@@ -324,6 +325,7 @@ class App(ctk.CTk):
             return
         try:
             self.contatos, avisos = dados.ler_contatos(caminho)
+            self.fila_de_teste = False
         except Exception as erro:
             self.contatos = []
             self.info_lista.configure(text=f"Não consegui ler a planilha: {erro}", text_color=PERIGO)
@@ -382,13 +384,15 @@ class App(ctk.CTk):
 
     def _buscar_fila(self) -> bool:
         try:
-            contatos = fila_do_dia.buscar(fila_do_dia.configuracao())
+            contatos, self.fila_de_teste = fila_do_dia.buscar(fila_do_dia.configuracao())
         except Exception as erro:
             self._escrever(str(erro), PERIGO)
             return False
         self.contatos = contatos
         clientes = sum(1 for c in contatos if c.publico == "cliente")
         resumo = f"Fila do dia: {len(contatos)} pessoa(s), {clientes} cliente(s) e {len(contatos) - clientes} prestador(es)."
+        if self.fila_de_teste:
+            resumo += " Modo de teste."
         self.info_lista.configure(text=resumo, text_color=SUCESSO)
         self._escrever(resumo, SUCESSO)
         self._atualizar_previa()
@@ -414,6 +418,8 @@ class App(ctk.CTk):
         self._escrever("Agendamento cancelado.", AVISO)
 
     def _sem_chamados_recentes(self, contatos):
+        if self.fila_de_teste:
+            return list(contatos)
         recentes = self.historico.chamados_desde(fila_do_dia.DIAS_ENTRE_CONTATOS)
         return [c for c in contatos if c.numero not in recentes]
 
