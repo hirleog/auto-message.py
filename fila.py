@@ -12,7 +12,20 @@ from dados import Contato, formatar_telefone, pasta_do_programa
 
 TAREFA = "TuduDisparadorFila"
 DIAS_ENTRE_CONTATOS = 3
-PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50}
+# Mesmos motivos e nomes da API (dash-api, fila-regras.ts), na ordem de prioridade.
+MOTIVOS = {
+    "combinou_sem_pagar": "Combinaram e não pagou",
+    "proposta_sem_resposta": "Proposta sem resposta",
+    "prestador_sem_resposta": "Prestador não respondeu",
+    "tutorial_aprovado": "Aprovado: vídeo tutorial",
+    "tutorial_cliente": "Cliente novo: vídeo tutorial",
+    "documento_recusado": "Documento recusado",
+    "documento_pendente": "Documento não enviado",
+    "pedido_sem_proposta": "Pedido sem proposta",
+    "prestador_sem_proposta": "Prestador sem proposta",
+    "cliente_sem_pedido": "Cliente sem pedido",
+}
+PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None}
 
 
 def arquivo_de_configuracao():
@@ -29,6 +42,17 @@ def configuracao() -> dict:
         return cfg
     except (ValueError, TypeError):
         raise RuntimeError("O arquivo robo.json está com erro. Corrija ou apague o arquivo.")
+
+
+def salvar_motivos(motivos):
+    """Motivos que o envio automático manda. None significa todos, inclusive os que forem criados depois."""
+    cfg = configuracao()
+    cfg["motivos"] = motivos
+    arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def filtrar_por_motivo(contatos: list, motivos) -> list:
+    return list(contatos) if motivos is None else [c for c in contatos if c.situacao in motivos]
 
 
 def estado_da_chave() -> str:

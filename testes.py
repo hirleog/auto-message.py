@@ -48,6 +48,11 @@ class Testes(unittest.TestCase):
         self.assertEqual(dados.arquivo_de_midia("..\\..\\segredo.txt"), esperado)
         self.assertEqual(dados.arquivo_de_midia("C:/x/segredo.txt"), esperado)
 
+    def test_filtro_de_motivos(self):
+        lista = [dados.Contato("A", "1", situacao="documento_recusado"), dados.Contato("B", "2", situacao="tutorial_cliente")]
+        self.assertEqual(fila.filtrar_por_motivo(lista, None), lista)
+        self.assertEqual(fila.filtrar_por_motivo(lista, ["documento_recusado"]), lista[:1])
+
     def test_horario(self):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 9, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 20, 0)))

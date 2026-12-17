@@ -82,6 +82,12 @@ substitua o arquivo mantendo o mesmo nome.
 O cliente novo segue a mesma regra: quem se cadastrou nos últimos 7 dias recebe `midias\\tutorial-cliente.mp4`
 uma única vez. Ao levar o programa para outro computador, leve a pasta `midias`.
 
+### Escolher quem recebe
+
+Na aba **Fila do dia**, marque os motivos (ou use **Só clientes** e **Só prestadores**) e, se quiser, desmarque
+pessoas na lista. **Enviar selecionados** manda na hora. Ao clicar em **Agendar**, os motivos marcados passam a ser
+os do envio automático; pessoas desmarcadas não ficam gravadas. Para mudar os motivos, marque e agende de novo.
+
 ## Levar para outro computador
 
 1. Copie só o `dist\TuduDisparador.exe` (pendrive ou Google Drive) para uma pasta própria, por exemplo

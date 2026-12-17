@@ -21,6 +21,8 @@ SUCESSO, AVISO, PERIGO = "#2e7d32", "#b26a00", "#d32f2f"
 MODO_MODELO, MODO_LIVRE = "Usar um modelo", "Escrever a minha"
 LIMITE_VIDEO_MB = 64
 IMAGENS = (".jpg", ".jpeg", ".png")
+MOTIVOS_DE_CLIENTE = {"combinou_sem_pagar", "proposta_sem_resposta", "tutorial_cliente", "pedido_sem_proposta",
+                      "cliente_sem_pedido"}
 ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
 COR_FILA = "#f80e6e"
 RESULTADOS = {"enviado": "✔ Enviado", "não confirmado": "? Conferir", "número inválido": "✖ Número inválido",
@@ -63,6 +65,8 @@ class App(ctk.CTk):
         self.contatos = []  # planilha do envio manual
         self.contatos_fila = []  # quem o dashboard mandou chamar
         self.fila_de_teste = False
+        self.desmarcados = set()  # posições da fila que o usuário desmarcou
+        self.resultados = {}  # posição da fila -> o que aconteceu no envio
         self.buscando = False
         self.aba = ABA_FILA
         self.video = None
@@ -262,7 +266,7 @@ class App(ctk.CTk):
     def _montar_fila(self, pai):
         """A tela principal: quem chamar hoje e o envio automático."""
         pai.grid_columnconfigure(0, weight=1)
-        pai.grid_rowconfigure(1, weight=1)
+        pai.grid_rowconfigure(2, weight=1)
 
         topo = ctk.CTkFrame(pai, fg_color="transparent")
         topo.grid(row=0, column=0, sticky="ew", pady=(0, 8))
@@ -272,8 +276,9 @@ class App(ctk.CTk):
                                       font=self.fonte(13), text_color=SUAVE, anchor="w", justify="left", wraplength=380)
         self.info_fila.pack(side="left", fill="x", expand=True)
 
+        self._montar_filtros(pai)
         caixa = ctk.CTkFrame(pai, fg_color=CARTAO, corner_radius=18, border_width=1, border_color=BORDA)
-        caixa.grid(row=1, column=0, sticky="nsew")
+        caixa.grid(row=2, column=0, sticky="nsew")
         caixa.grid_columnconfigure(0, weight=1)
         caixa.grid_rowconfigure(0, weight=1)
         escala = ctk.ScalingTracker.get_widget_scaling(self)
@@ -285,22 +290,25 @@ class App(ctk.CTk):
         estilo.configure("Fila.Treeview.Heading", background=CARTAO, foreground=SUAVE, relief="flat",
                          font=("Segoe UI Semibold", -int(12 * escala)))
         estilo.map("Fila.Treeview", background=[("selected", "#fde7f1")], foreground=[("selected", TINTA)])
-        self.tabela = ttk.Treeview(caixa, columns=("nome", "telefone", "motivo", "envio"), show="headings",
+        self.tabela = ttk.Treeview(caixa, columns=("marca", "nome", "telefone", "motivo", "envio"), show="headings",
                                    style="Fila.Treeview", selectmode="browse", height=4)
-        for coluna, titulo, largura in (("nome", "Nome", 110), ("telefone", "Telefone", 130),
-                                        ("motivo", "Motivo", 220), ("envio", "Envio", 90)):
+        for coluna, titulo, largura in (("marca", "", 36), ("nome", "Nome", 110), ("telefone", "Telefone", 130),
+                                        ("motivo", "Motivo", 200), ("envio", "Envio", 90)):
             self.tabela.heading(coluna, text=titulo, anchor="w")
-            self.tabela.column(coluna, width=int(largura * escala), minwidth=int(60 * escala), anchor="w")
+            self.tabela.column(coluna, width=int(largura * escala), minwidth=int((36 if coluna == "marca" else 60) * escala),
+                               stretch=coluna != "marca", anchor="w")
         self.tabela.grid(row=0, column=0, sticky="nsew", padx=(10, 0), pady=10)
         rolagem = ctk.CTkScrollbar(caixa, command=self.tabela.yview)
         rolagem.grid(row=0, column=1, sticky="ns", padx=(0, 4), pady=10)
         self.tabela.configure(yscrollcommand=rolagem.set)
         self.tabela.bind("<<TreeviewSelect>>", lambda _: self._atualizar_previa())
+        self.tabela.bind("<Button-1>", self._clicou_na_tabela)
+        self.tabela.bind("<space>", lambda _: [self._alternar(i) for i in self.tabela.selection()])
         self.vazio = ctk.CTkLabel(caixa, text="", font=self.fonte(13), text_color=SUAVE, fg_color=CARTAO,
                                   justify="center", wraplength=360)
 
         cartao = ctk.CTkFrame(pai, fg_color=CARTAO, corner_radius=18, border_width=1, border_color=BORDA)
-        cartao.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        cartao.grid(row=3, column=0, sticky="ew", pady=(10, 0))
         linha = ctk.CTkFrame(cartao, fg_color="transparent")
         linha.pack(fill="x", padx=18, pady=(14, 4))
         ctk.CTkLabel(linha, text="Envio automático, todo dia às", font=self.fonte(14, titulo=True),
@@ -320,6 +328,75 @@ class App(ctk.CTk):
         self.info_chave.pack(side="left")
         self.botao_acesso = self._botao(linha, "Configurar acesso", self._configurar_acesso, height=30)
         self.botao_acesso.pack(side="right")
+
+    def _montar_filtros(self, pai):
+        """Quais motivos entram no envio. Valem para o botão e, ao agendar, para o envio automático."""
+        cartao = ctk.CTkFrame(pai, fg_color=CARTAO, corner_radius=18, border_width=1, border_color=BORDA)
+        cartao.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        atalhos = ctk.CTkFrame(cartao, fg_color="transparent")
+        atalhos.pack(fill="x", padx=14, pady=(10, 4))
+        for texto, filtro in (("Todos", lambda s: True), ("Só clientes", lambda s: s in MOTIVOS_DE_CLIENTE),
+                              ("Só prestadores", lambda s: s not in MOTIVOS_DE_CLIENTE), ("Nenhum", lambda s: False)):
+            self._botao(atalhos, texto, lambda f=filtro: self._marcar_motivos(f), width=60, height=28).pack(
+                side="left", padx=(0, 6))
+        grade = ctk.CTkFrame(cartao, fg_color="transparent")
+        grade.pack(fill="x", padx=14, pady=(2, 10))
+        self.filtros = {}
+        for i, (situacao, nome) in enumerate(fila_do_dia.MOTIVOS.items()):
+            grade.grid_columnconfigure(i % 2, weight=1, uniform="m")
+            caixa = ctk.CTkCheckBox(grade, text=f"{nome} (0)", font=self.fonte(12), text_color=TINTA,
+                                    checkbox_width=18, checkbox_height=18, fg_color=COR_FILA,
+                                    hover_color=escurecer(COR_FILA), command=self._preencher_tabela)
+            caixa.select()
+            caixa.grid(row=i // 2, column=i % 2, sticky="w", pady=2)
+            self.filtros[situacao] = caixa
+            self.travaveis.append(caixa)
+
+    def _marcar_motivos(self, filtro):
+        for situacao, caixa in self.filtros.items():
+            caixa.select() if filtro(situacao) else caixa.deselect()
+        self.desmarcados.clear()
+        self._preencher_tabela()
+
+    def _motivos_marcados(self):
+        """None quando todos estão marcados."""
+        marcados = [s for s, caixa in self.filtros.items() if caixa.get()]
+        return None if len(marcados) == len(self.filtros) else marcados
+
+    def _visiveis(self) -> list:
+        return [i for i, c in enumerate(self.contatos_fila)
+                if c.situacao not in self.filtros or self.filtros[c.situacao].get()]
+
+    def _marcados(self) -> list:
+        return [self.contatos_fila[i] for i in self._visiveis() if i not in self.desmarcados]
+
+    def _preencher_tabela(self):
+        self.tabela.delete(*self.tabela.get_children())
+        visiveis = self._visiveis()
+        for i in visiveis:
+            c = self.contatos_fila[i]
+            self.tabela.insert("", "end", iid=str(i), values=(
+                "☐" if i in self.desmarcados else "☑", c.nome or "Sem nome", dados.formatar_para_tela(c.numero),
+                c.rotulo or c.situacao, self.resultados.get(i, "")))
+        if visiveis:
+            self.vazio.place_forget()
+            self.tabela.selection_set(str(visiveis[0]))
+        else:
+            self._avisar_vazio("Ninguém com os motivos marcados." if self.contatos_fila else "Ninguém para chamar agora.")
+        self.botao_enviar.configure(text=self._texto_do_botao())
+        self._atualizar_previa()
+
+    def _clicou_na_tabela(self, evento):
+        linha = self.tabela.identify_row(evento.y)
+        if linha and self.tabela.identify_column(evento.x) == "#1":
+            self._alternar(linha)
+
+    def _alternar(self, linha):
+        if self.ocupado:
+            return
+        self.desmarcados ^= {int(linha)}
+        self.tabela.set(linha, "marca", "☐" if int(linha) in self.desmarcados else "☑")
+        self.botao_enviar.configure(text=self._texto_do_botao())
 
     # ============================================================ estado
 
@@ -347,14 +424,12 @@ class App(ctk.CTk):
             return "Enviando..."
         if self.aba == ABA_MANUAL:
             return "Enviar para a lista"
-        total = len(self.contatos_fila)
-        return f"Enviar a fila ({total})" if total else "Enviar a fila"
+        total = len(self._marcados())
+        return f"Enviar selecionados ({total})" if total else "Nada selecionado"
 
     def _selecionado(self):
         marcado = self.tabela.selection()
-        if marcado:
-            return self.contatos_fila[int(marcado[0])]
-        return self.contatos_fila[0] if self.contatos_fila else None
+        return self.contatos_fila[int(marcado[0])] if marcado else None
 
     def _escolher_publico(self, nome):
         self.publico = next(p for p in self.publicos if p["nome"] == nome)
@@ -514,23 +589,17 @@ class App(ctk.CTk):
 
     def _aplicar_fila(self, contatos, teste):
         self.contatos_fila, self.fila_de_teste = contatos, teste
-        self.tabela.delete(*self.tabela.get_children())
-        for i, c in enumerate(contatos):
-            self.tabela.insert("", "end", iid=str(i), values=(
-                c.nome or "Sem nome", dados.formatar_para_tela(c.numero), c.rotulo or c.situacao, ""))
+        self.desmarcados, self.resultados = set(), {}
+        for situacao, caixa in self.filtros.items():
+            total = sum(1 for c in contatos if c.situacao == situacao)
+            caixa.configure(text=f"{fila_do_dia.MOTIVOS[situacao]} ({total})")
         clientes = sum(1 for c in contatos if c.publico == "cliente")
         resumo = f"{len(contatos)} pessoa(s): {clientes} cliente(s) e {len(contatos) - clientes} prestador(es)."
         if teste:
             resumo += " Modo de teste."
         self.info_fila.configure(text=resumo, text_color=AVISO if teste else TINTA)
-        if contatos:
-            self.vazio.place_forget()
-            self.tabela.selection_set("0")
-        else:
-            self._avisar_vazio("Ninguém para chamar agora.")
-        self.botao_enviar.configure(text=self._texto_do_botao())
+        self._preencher_tabela()
         self._escrever(f"Fila do dia: {resumo}", SUCESSO)
-        self._atualizar_previa()
 
     def _avisar_vazio(self, texto):
         self.vazio.configure(text=texto)
@@ -539,16 +608,24 @@ class App(ctk.CTk):
     def _marcar_resultado(self, numero, situacao, status):
         for i, c in enumerate(self.contatos_fila):
             if c.numero == numero and c.situacao == situacao:
-                self.tabela.set(str(i), "envio", RESULTADOS.get(status, status))
-                self.tabela.see(str(i))
+                self.resultados[i] = RESULTADOS.get(status, status)
+                if self.tabela.exists(str(i)):
+                    self.tabela.set(str(i), "envio", self.resultados[i])
+                    self.tabela.see(str(i))
 
     def _mostrar_agendamento(self):
         hora = fila_do_dia.horario_agendado()
         if hora:
             self.horario.delete(0, "end")
             self.horario.insert(0, hora)
-            self.info_agenda.configure(text=f"✔ Agendado para as {hora}. Deixe o computador ligado e este programa "
-                                            "fechado nesse horário.", text_color=SUCESSO)
+            try:
+                motivos = fila_do_dia.configuracao()["motivos"]
+            except RuntimeError:
+                motivos = None
+            quais = "todos os motivos" if motivos is None else ", ".join(
+                fila_do_dia.MOTIVOS.get(m, m) for m in motivos)
+            self.info_agenda.configure(text=f"✔ Agendado para as {hora}, enviando {quais}. Deixe o computador ligado "
+                                            "e este programa fechado nesse horário.", text_color=SUCESSO)
             self.botao_cancelar.pack(side="left", padx=8)
         else:
             self.info_agenda.configure(text="Ainda não agendado: a fila só é enviada quando você clicar no botão.",
@@ -571,7 +648,12 @@ class App(ctk.CTk):
         subprocess.Popen(["notepad.exe", str(fila_do_dia.arquivo_de_configuracao())])
 
     def _agendar(self):
+        motivos = self._motivos_marcados()
+        if motivos == []:
+            messagebox.showwarning("Nenhum motivo", "Marque ao menos um motivo para o envio automático.")
+            return
         try:
+            fila_do_dia.salvar_motivos(motivos)
             fila_do_dia.agendar(self.horario.get().strip())
         except Exception as erro:
             messagebox.showerror("Não agendou", str(erro))
@@ -604,7 +686,8 @@ class App(ctk.CTk):
             else:
                 cfg = fila_do_dia.configuracao()
                 self._aplicar_fila(*fila_do_dia.buscar(cfg))
-                lote = self._sem_chamados_recentes(self.contatos_fila)[:cfg["limite"]]
+                escolhidos = fila_do_dia.filtrar_por_motivo(self.contatos_fila, cfg["motivos"])
+                lote = self._sem_chamados_recentes(escolhidos)[:cfg["limite"]]
                 if not lote:
                     self._escrever("Ninguém novo para chamar hoje.", SUCESSO)
         except Exception as erro:
@@ -668,15 +751,18 @@ class App(ctk.CTk):
         if not self.contatos_fila:
             messagebox.showinfo("Fila vazia", "Clique em Atualizar fila.")
             return
+        if not self._marcados():
+            messagebox.showinfo("Nada selecionado", "Marque um motivo ou uma pessoa na lista.")
+            return
         limite = self._limite()
         if not limite or not self._horario_ok():
             return
-        pendentes = self._sem_chamados_recentes(self.contatos_fila)
+        pendentes = self._sem_chamados_recentes(self._marcados())
         if not pendentes:
-            messagebox.showinfo("Nada a enviar", "Todos da fila já foram chamados nos últimos dias.")
+            messagebox.showinfo("Nada a enviar", "Todos os selecionados já foram chamados nos últimos dias.")
             return
         lote = pendentes[:limite]
-        if messagebox.askyesno("Confirmar envio", f"Enviar a fila do dia para {len(lote)} pessoa(s)?"
+        if messagebox.askyesno("Confirmar envio", f"Enviar agora para {len(lote)} pessoa(s) selecionada(s)?"
                                + ("\nModo de teste ligado." if self.fila_de_teste else "")):
             self._iniciar(lote, teste=False, texto="", video=None)
 
