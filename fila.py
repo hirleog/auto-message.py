@@ -30,6 +30,14 @@ def configuracao() -> dict:
         raise RuntimeError("O arquivo robo.json está com erro. Corrija ou apague o arquivo.")
 
 
+def estado_da_chave() -> str:
+    """'salva', 'falta' ou 'erro' (robo.json mal escrito). Não diz se o servidor aceita a chave."""
+    try:
+        return "salva" if str(configuracao()["chave"]).strip() else "falta"
+    except (RuntimeError, OSError):
+        return "erro"
+
+
 def dentro_do_horario(agora: datetime = None) -> bool:
     """Segunda a sábado, das 8h às 20h."""
     agora = agora or datetime.now()

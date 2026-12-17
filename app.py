@@ -73,6 +73,7 @@ class App(ctk.CTk):
         self._escolher_publico(self.publico["nome"])
         self.protocol("WM_DELETE_WINDOW", self._sair)
         self.after(150, self._ler_fila)
+        self._mostrar_chave()
         if automatico:
             self.after(1500, self._rodar_automatico)
 
@@ -190,7 +191,10 @@ class App(ctk.CTk):
         linha = ctk.CTkFrame(c, fg_color="transparent")
         linha.pack(fill="x", padx=18, pady=(8, 8))
         self._botao(linha, "Buscar fila agora", self._buscar_fila).pack(side="left")
-        self._botao(linha, "Configurar acesso", self._configurar_acesso).pack(side="left", padx=8)
+        self.botao_acesso = self._botao(linha, "Configurar acesso", self._configurar_acesso)
+        self.botao_acesso.pack(side="left", padx=8)
+        self.info_chave = ctk.CTkLabel(linha, text="", font=self.fonte(12, titulo=True))
+        self.info_chave.pack(side="left")
         linha = ctk.CTkFrame(c, fg_color="transparent")
         linha.pack(fill="x", padx=18, pady=(0, 14))
         self.horario = ctk.CTkEntry(linha, width=70, height=38, corner_radius=12, border_color=BORDA)
@@ -397,6 +401,18 @@ class App(ctk.CTk):
         self._escrever(resumo, SUCESSO)
         self._atualizar_previa()
         return True
+
+    def _mostrar_chave(self):
+        """Reconfere a cada 2 s, para o aviso mudar assim que o robo.json for salvo no Bloco de Notas."""
+        texto, cor, botao = {
+            "salva": ("✔ Chave salva", SUCESSO, "Editar chave"),
+            "falta": ("Sem chave", AVISO, "Configurar acesso"),
+            "erro": ("robo.json com erro", PERIGO, "Corrigir acesso"),
+        }[fila_do_dia.estado_da_chave()]
+        if self.info_chave.cget("text") != texto:
+            self.info_chave.configure(text=texto, text_color=cor)
+            self.botao_acesso.configure(text=botao)
+        self.after(2000, self._mostrar_chave)
 
     def _configurar_acesso(self):
         subprocess.Popen(["notepad.exe", str(fila_do_dia.arquivo_de_configuracao())])
