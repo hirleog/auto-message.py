@@ -52,6 +52,9 @@ que é preciso conferir no WhatsApp; o robô não reenvia sozinho.
 
 ## Fila do dia (automática)
 
+A tela tem duas abas. **Fila do dia** é a principal: mostra quem chamar e a mensagem de cada um, e tem o
+agendamento. **Envio manual** é para mandar uma mensagem sua para uma planilha.
+
 O dashboard monta a fila (tela **Fila de ativação**) e o robô busca sozinho.
 
 **Uma vez só**
@@ -59,8 +62,8 @@ O dashboard monta a fila (tela **Fila de ativação**) e o robô busca sozinho.
    e da tabela criada pelo script `scripts/sql/2026-12-ativacao-contatos.sql`.
 2. No robô, clique em **Configurar acesso** e preencha o `robo.json`: `endereco` da API, a mesma `chave` e o
    `limite` de envios por dia. Não compartilhe esse arquivo.
-3. Faça o login no WhatsApp pelo robô (QR Code) e clique em **Buscar fila agora** para conferir.
-4. Coloque o horário e clique em **Agendar todo dia**.
+3. Faça o login no WhatsApp pelo robô (QR Code) e clique em **Atualizar fila** para conferir.
+4. Coloque o horário e clique em **Agendar**.
 
 **Para o envio diário acontecer**, o computador precisa estar ligado, sem suspender, com o usuário do
 Windows conectado (a tela pode estar bloqueada) e o Disparador fechado no horário. Em notebook, deixe na tomada.

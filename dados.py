@@ -177,6 +177,7 @@ class Contato:
     situacao: str = ""
     pedido: str = ""
     pessoa: str = ""
+    rotulo: str = ""  # motivo por extenso, para mostrar na tela
 
 
 def formatar_telefone(valor):
@@ -220,6 +221,12 @@ def _ler_linhas(caminho: Path) -> list:
         return [list(linha) for linha in livro.worksheets[0].iter_rows(values_only=True)]
     finally:
         livro.close()
+
+
+def formatar_para_tela(numero: str) -> str:
+    """5511999990000 vira (11) 99999-0000."""
+    n = numero[2:] if numero.startswith("55") and len(numero) > 11 else numero
+    return f"({n[:2]}) {n[2:-4]}-{n[-4:]}" if len(n) >= 10 else numero
 
 
 def ler_contatos(caminho):

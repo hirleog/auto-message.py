@@ -7,7 +7,7 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw
@@ -21,6 +21,10 @@ SUCESSO, AVISO, PERIGO = "#2e7d32", "#b26a00", "#d32f2f"
 MODO_MODELO, MODO_LIVRE = "Usar um modelo", "Escrever a minha"
 LIMITE_VIDEO_MB = 64
 IMAGENS = (".jpg", ".jpeg", ".png")
+ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
+COR_FILA = "#f80e6e"
+RESULTADOS = {"enviado": "✔ Enviado", "não confirmado": "? Conferir", "número inválido": "✖ Número inválido",
+              "erro": "✖ Falhou"}
 
 
 def escurecer(cor: str, fator=0.85) -> str:
@@ -56,8 +60,11 @@ class App(ctk.CTk):
 
         self.publicos = dados.carregar_modelos()
         self.publico = self.publicos[0]
-        self.contatos = []
+        self.contatos = []  # planilha do envio manual
+        self.contatos_fila = []  # quem o dashboard mandou chamar
         self.fila_de_teste = False
+        self.buscando = False
+        self.aba = ABA_FILA
         self.video = None
         self.texto_livre = "Olá, {nome}! "
         self.historico = dados.Historico()
@@ -71,11 +78,16 @@ class App(ctk.CTk):
 
         self._montar()
         self._escolher_publico(self.publico["nome"])
+        self._trocar_aba(ABA_FILA)
+        self._avisar_vazio("A fila ainda não foi carregada.\nConfira a chave abaixo e clique em Atualizar fila.")
+        self._mostrar_agendamento()
         self.protocol("WM_DELETE_WINDOW", self._sair)
         self.after(150, self._ler_fila)
         self._mostrar_chave()
         if automatico:
             self.after(1500, self._rodar_automatico)
+        elif fila_do_dia.estado_da_chave() == "salva":
+            self.after(600, self._atualizar_fila)
 
     # ============================================================ tela
 
@@ -111,8 +123,21 @@ class App(ctk.CTk):
         corpo.grid_columnconfigure(1, weight=9, uniform="c")
         corpo.grid_rowconfigure(0, weight=1)
 
-        passos = ctk.CTkScrollableFrame(corpo, fg_color="transparent")
-        passos.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        esquerda = ctk.CTkFrame(corpo, fg_color="transparent")
+        esquerda.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        esquerda.grid_columnconfigure(0, weight=1)
+        esquerda.grid_rowconfigure(1, weight=1)
+        self.abas = ctk.CTkSegmentedButton(
+            esquerda, values=[ABA_FILA, ABA_MANUAL], command=self._trocar_aba, height=42, corner_radius=14,
+            font=self.fonte(14, titulo=True), fg_color="#e2e8f0", unselected_color="#e2e8f0",
+            unselected_hover_color="#cbd5e1", selected_color=CARTAO, selected_hover_color=CARTAO, text_color=TINTA)
+        self.abas.set(ABA_FILA)
+        self.abas.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self.travaveis.append(self.abas)
+        self.painel_fila = ctk.CTkFrame(esquerda, fg_color="transparent")
+        self._montar_fila(self.painel_fila)
+        passos = ctk.CTkScrollableFrame(esquerda, fg_color="transparent")
+        self.painel_manual = passos
         lado = ctk.CTkFrame(corpo, fg_color="transparent")
         lado.grid(row=0, column=1, sticky="nsew")
 
@@ -184,25 +209,6 @@ class App(ctk.CTk):
         self.botao_teste = self._botao(linha, "Enviar teste", self._enviar_teste)
         self.botao_teste.pack(side="left")
 
-        # fila do dashboard
-        c = self._cartao(passos, "Fila do dia (dashboard)")
-        ctk.CTkLabel(c, text="Busca quem precisa de atenção hoje, cada um com a mensagem pronta.", font=self.fonte(12),
-                     text_color=SUAVE, anchor="w").pack(fill="x", padx=18)
-        linha = ctk.CTkFrame(c, fg_color="transparent")
-        linha.pack(fill="x", padx=18, pady=(8, 8))
-        self._botao(linha, "Buscar fila agora", self._buscar_fila).pack(side="left")
-        self.botao_acesso = self._botao(linha, "Configurar acesso", self._configurar_acesso)
-        self.botao_acesso.pack(side="left", padx=8)
-        self.info_chave = ctk.CTkLabel(linha, text="", font=self.fonte(12, titulo=True))
-        self.info_chave.pack(side="left")
-        linha = ctk.CTkFrame(c, fg_color="transparent")
-        linha.pack(fill="x", padx=18, pady=(0, 14))
-        self.horario = ctk.CTkEntry(linha, width=70, height=38, corner_radius=12, border_color=BORDA)
-        self.horario.insert(0, "09:00")
-        self.horario.pack(side="left")
-        self._botao(linha, "Agendar todo dia", self._agendar).pack(side="left", padx=8)
-        self._botao(linha, "Cancelar agendamento", self._cancelar_agendamento).pack(side="left")
-
         # ---- lado direito: prévia, envio e andamento
         lado.grid_columnconfigure(0, weight=1)
         lado.grid_rowconfigure(0, weight=3)
@@ -231,10 +237,11 @@ class App(ctk.CTk):
         self.limite.pack(side="right")
         ctk.CTkLabel(opcoes, text="Máximo desta vez", font=self.fonte(12), text_color=TINTA).pack(
             side="right", padx=6)
+        self.opcoes = opcoes
 
         acoes = ctk.CTkFrame(lado, fg_color="transparent")
         acoes.grid(row=2, column=0, sticky="ew", pady=2)
-        self.botao_enviar = self._botao(acoes, "Enviar para a lista", self._enviar_lista, principal=True, height=46)
+        self.botao_enviar = self._botao(acoes, "Enviar a fila", self._enviar, principal=True, height=46)
         self.botao_enviar.pack(side="left", fill="x", expand=True)
         self.botao_parar = ctk.CTkButton(acoes, text="Parar", width=90, height=46, corner_radius=14,
                                          fg_color=PERIGO, hover_color="#b71c1c", state="disabled",
@@ -252,7 +259,102 @@ class App(ctk.CTk):
         self.log.configure(state="disabled")
         self._botao(lado, "Abrir relatórios", self._abrir_registros, height=28).grid(row=5, column=0, sticky="e", pady=(6, 0))
 
+    def _montar_fila(self, pai):
+        """A tela principal: quem chamar hoje e o envio automático."""
+        pai.grid_columnconfigure(0, weight=1)
+        pai.grid_rowconfigure(1, weight=1)
+
+        topo = ctk.CTkFrame(pai, fg_color="transparent")
+        topo.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        self.botao_atualizar = self._botao(topo, "Atualizar fila", self._atualizar_fila, width=130)
+        self.botao_atualizar.pack(side="right")
+        self.info_fila = ctk.CTkLabel(topo, text="Quem chamar hoje, cada um com a mensagem pronta.",
+                                      font=self.fonte(13), text_color=SUAVE, anchor="w", justify="left", wraplength=380)
+        self.info_fila.pack(side="left", fill="x", expand=True)
+
+        caixa = ctk.CTkFrame(pai, fg_color=CARTAO, corner_radius=18, border_width=1, border_color=BORDA)
+        caixa.grid(row=1, column=0, sticky="nsew")
+        caixa.grid_columnconfigure(0, weight=1)
+        caixa.grid_rowconfigure(0, weight=1)
+        escala = ctk.ScalingTracker.get_widget_scaling(self)
+        estilo = ttk.Style(self)
+        estilo.theme_use("clam")
+        estilo.layout("Fila.Treeview", [("Fila.Treeview.treearea", {"sticky": "nswe"})])
+        estilo.configure("Fila.Treeview", background=CARTAO, fieldbackground=CARTAO, foreground=TINTA,
+                         borderwidth=0, rowheight=int(32 * escala), font=("Segoe UI", -int(13 * escala)))
+        estilo.configure("Fila.Treeview.Heading", background=CARTAO, foreground=SUAVE, relief="flat",
+                         font=("Segoe UI Semibold", -int(12 * escala)))
+        estilo.map("Fila.Treeview", background=[("selected", "#fde7f1")], foreground=[("selected", TINTA)])
+        self.tabela = ttk.Treeview(caixa, columns=("nome", "telefone", "motivo", "envio"), show="headings",
+                                   style="Fila.Treeview", selectmode="browse", height=4)
+        for coluna, titulo, largura in (("nome", "Nome", 110), ("telefone", "Telefone", 130),
+                                        ("motivo", "Motivo", 220), ("envio", "Envio", 90)):
+            self.tabela.heading(coluna, text=titulo, anchor="w")
+            self.tabela.column(coluna, width=int(largura * escala), minwidth=int(60 * escala), anchor="w")
+        self.tabela.grid(row=0, column=0, sticky="nsew", padx=(10, 0), pady=10)
+        rolagem = ctk.CTkScrollbar(caixa, command=self.tabela.yview)
+        rolagem.grid(row=0, column=1, sticky="ns", padx=(0, 4), pady=10)
+        self.tabela.configure(yscrollcommand=rolagem.set)
+        self.tabela.bind("<<TreeviewSelect>>", lambda _: self._atualizar_previa())
+        self.vazio = ctk.CTkLabel(caixa, text="", font=self.fonte(13), text_color=SUAVE, fg_color=CARTAO,
+                                  justify="center", wraplength=360)
+
+        cartao = ctk.CTkFrame(pai, fg_color=CARTAO, corner_radius=18, border_width=1, border_color=BORDA)
+        cartao.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        linha = ctk.CTkFrame(cartao, fg_color="transparent")
+        linha.pack(fill="x", padx=18, pady=(14, 4))
+        ctk.CTkLabel(linha, text="Envio automático, todo dia às", font=self.fonte(14, titulo=True),
+                     text_color=TINTA).pack(side="left")
+        self.horario = ctk.CTkEntry(linha, width=66, height=34, corner_radius=10, border_color=BORDA)
+        self.horario.insert(0, "09:00")
+        self.horario.pack(side="left", padx=8)
+        self._botao(linha, "Agendar", self._agendar, width=90, height=34).pack(side="left")
+        self.botao_cancelar = self._botao(linha, "Cancelar", self._cancelar_agendamento, width=90, height=34,
+                                          text_color=PERIGO)
+        self.info_agenda = ctk.CTkLabel(cartao, text="", font=self.fonte(12), anchor="w", justify="left",
+                                        wraplength=480)
+        self.info_agenda.pack(fill="x", padx=18)
+        linha = ctk.CTkFrame(cartao, fg_color="transparent")
+        linha.pack(fill="x", padx=18, pady=(8, 14))
+        self.info_chave = ctk.CTkLabel(linha, text="", font=self.fonte(12, titulo=True))
+        self.info_chave.pack(side="left")
+        self.botao_acesso = self._botao(linha, "Configurar acesso", self._configurar_acesso, height=30)
+        self.botao_acesso.pack(side="right")
+
     # ============================================================ estado
+
+    def _trocar_aba(self, aba):
+        self.aba = aba
+        self.abas.set(aba)
+        na_fila = aba == ABA_FILA
+        (self.painel_manual if na_fila else self.painel_fila).grid_forget()
+        (self.painel_fila if na_fila else self.painel_manual).grid(row=1, column=0, sticky="nsew")
+        if na_fila:
+            self.pular.pack_forget()
+        else:
+            self.pular.pack(side="left")
+        self._pintar()
+        self._atualizar_previa()
+
+    def _pintar(self):
+        """A fila usa o rosa da Tudü; no envio manual a cor acompanha o público escolhido."""
+        cor = COR_FILA if self.aba == ABA_FILA else self.publico["cor"]
+        self.botao_enviar.configure(fg_color=cor, hover_color=escurecer(cor), text=self._texto_do_botao())
+        self.barra.configure(progress_color=cor)
+
+    def _texto_do_botao(self) -> str:
+        if self.ocupado:
+            return "Enviando..."
+        if self.aba == ABA_MANUAL:
+            return "Enviar para a lista"
+        total = len(self.contatos_fila)
+        return f"Enviar a fila ({total})" if total else "Enviar a fila"
+
+    def _selecionado(self):
+        marcado = self.tabela.selection()
+        if marcado:
+            return self.contatos_fila[int(marcado[0])]
+        return self.contatos_fila[0] if self.contatos_fila else None
 
     def _escolher_publico(self, nome):
         self.publico = next(p for p in self.publicos if p["nome"] == nome)
@@ -265,11 +367,10 @@ class App(ctk.CTk):
             else:
                 botao.configure(fg_color="#f1f5f9", hover_color=BORDA, text_color=TINTA)
         self.seletor_modo.configure(selected_color="#cbd5e1", selected_hover_color="#cbd5e1")
-        self.botao_enviar.configure(fg_color=cor, hover_color=escura)
-        self.barra.configure(progress_color=cor)
         self.pular.configure(fg_color=cor, hover_color=escura)
         self.lista_modelos.configure(values=[m["nome"] for m in self.publico["modelos"]])
         self.lista_modelos.set(self.publico["modelos"][0]["nome"])
+        self._pintar()
         self._mostrar_texto()
 
     def _modelo_atual(self):
@@ -303,23 +404,27 @@ class App(ctk.CTk):
         return bool(self.contatos) and all(c.mensagem for c in self.contatos)
 
     def _atualizar_previa(self):
-        exemplo = self.contatos[0].nome if self.contatos else "Maria"
-        if self._modo_fila():
-            titulo, texto = "Primeira mensagem da fila", self.contatos[0].mensagem
+        anexo = self.video
+        if self.aba == ABA_FILA:
+            contato, anexo = self._selecionado(), None
+            titulo = f"Mensagem para {contato.nome or contato.numero}" if contato else "Mensagem da fila"
+            texto = contato.mensagem if contato else "Atualize a fila para ver as mensagens."
+        elif self._modo_fila():
+            titulo, texto = "Primeira mensagem da planilha", self.contatos[0].mensagem
         else:
             titulo = f"Como o {self.publico['nome'].lower()} vai receber"
-            texto = dados.montar_mensagem(self._texto(), exemplo)
+            texto = dados.montar_mensagem(self._texto(), self.contatos[0].nome if self.contatos else "Maria")
         self.titulo_previa.configure(text=titulo)
         self.previa_texto.configure(state="normal")
         self.previa_texto.delete("1.0", "end")
         self.previa_texto.insert("1.0", texto)
         self.previa_texto.configure(state="disabled")
-        if not self.video:
+        if not anexo:
             rotulo = "Sem anexo: vai só o texto"
-        elif Path(self.video).suffix.lower() in IMAGENS:
-            rotulo = f"Imagem: {Path(self.video).name}"
+        elif Path(anexo).suffix.lower() in IMAGENS:
+            rotulo = f"Imagem: {Path(anexo).name}"
         else:
-            rotulo = f"▶  {Path(self.video).name}"
+            rotulo = f"▶  {Path(anexo).name}"
         self.previa_video.configure(text=rotulo)
 
     def _escolher_planilha(self):
@@ -329,7 +434,6 @@ class App(ctk.CTk):
             return
         try:
             self.contatos, avisos = dados.ler_contatos(caminho)
-            self.fila_de_teste = False
         except Exception as erro:
             self.contatos = []
             self.info_lista.configure(text=f"Não consegui ler a planilha: {erro}", text_color=PERIGO)
@@ -386,21 +490,67 @@ class App(ctk.CTk):
 
     # ============================================================ fila do dia
 
-    def _buscar_fila(self) -> bool:
-        try:
-            contatos, self.fila_de_teste = fila_do_dia.buscar(fila_do_dia.configuracao())
-        except Exception as erro:
-            self._escrever(str(erro), PERIGO)
-            return False
-        self.contatos = contatos
+    def _atualizar_fila(self):
+        """Busca em segundo plano, para a janela não travar enquanto o servidor responde."""
+        if self.buscando or self.ocupado:
+            return
+        self.buscando = True
+        self.botao_atualizar.configure(state="disabled", text="Buscando...")
+
+        def buscar():
+            try:
+                self.fila.put(("fila_ok", *fila_do_dia.buscar(fila_do_dia.configuracao())))
+            except Exception as erro:
+                self.fila.put(("fila_erro", str(erro)))
+
+        threading.Thread(target=buscar, daemon=True).start()
+
+    def _fim_da_busca(self):
+        self.buscando = False
+        self.botao_atualizar.configure(state="disabled" if self.ocupado else "normal", text="Atualizar fila")
+
+    def _aplicar_fila(self, contatos, teste):
+        self.contatos_fila, self.fila_de_teste = contatos, teste
+        self.tabela.delete(*self.tabela.get_children())
+        for i, c in enumerate(contatos):
+            self.tabela.insert("", "end", iid=str(i), values=(
+                c.nome or "Sem nome", dados.formatar_para_tela(c.numero), c.rotulo or c.situacao, ""))
         clientes = sum(1 for c in contatos if c.publico == "cliente")
-        resumo = f"Fila do dia: {len(contatos)} pessoa(s), {clientes} cliente(s) e {len(contatos) - clientes} prestador(es)."
-        if self.fila_de_teste:
+        resumo = f"{len(contatos)} pessoa(s): {clientes} cliente(s) e {len(contatos) - clientes} prestador(es)."
+        if teste:
             resumo += " Modo de teste."
-        self.info_lista.configure(text=resumo, text_color=SUCESSO)
-        self._escrever(resumo, SUCESSO)
+        self.info_fila.configure(text=resumo, text_color=AVISO if teste else TINTA)
+        if contatos:
+            self.vazio.place_forget()
+            self.tabela.selection_set("0")
+        else:
+            self._avisar_vazio("Ninguém para chamar agora.")
+        self.botao_enviar.configure(text=self._texto_do_botao())
+        self._escrever(f"Fila do dia: {resumo}", SUCESSO)
         self._atualizar_previa()
-        return True
+
+    def _avisar_vazio(self, texto):
+        self.vazio.configure(text=texto)
+        self.vazio.place(relx=0.5, rely=0.5, anchor="center")
+
+    def _marcar_resultado(self, numero, situacao, status):
+        for i, c in enumerate(self.contatos_fila):
+            if c.numero == numero and c.situacao == situacao:
+                self.tabela.set(str(i), "envio", RESULTADOS.get(status, status))
+                self.tabela.see(str(i))
+
+    def _mostrar_agendamento(self):
+        hora = fila_do_dia.horario_agendado()
+        if hora:
+            self.horario.delete(0, "end")
+            self.horario.insert(0, hora)
+            self.info_agenda.configure(text=f"✔ Agendado para as {hora}. Deixe o computador ligado e este programa "
+                                            "fechado nesse horário.", text_color=SUCESSO)
+            self.botao_cancelar.pack(side="left", padx=8)
+        else:
+            self.info_agenda.configure(text="Ainda não agendado: a fila só é enviada quando você clicar no botão.",
+                                       text_color=SUAVE)
+            self.botao_cancelar.pack_forget()
 
     def _mostrar_chave(self):
         """Reconfere a cada 2 s, para o aviso mudar assim que o robo.json for salvo no Bloco de Notas."""
@@ -423,6 +573,7 @@ class App(ctk.CTk):
         except Exception as erro:
             messagebox.showerror("Não agendou", str(erro))
             return
+        self._mostrar_agendamento()
         self._escrever(f"Agendado: todo dia às {self.horario.get().strip()} o robô busca a fila e envia.", SUCESSO)
 
     def _cancelar_agendamento(self):
@@ -431,6 +582,7 @@ class App(ctk.CTk):
         except Exception as erro:
             messagebox.showerror("Não cancelou", str(erro))
             return
+        self._mostrar_agendamento()
         self._escrever("Agendamento cancelado.", AVISO)
 
     def _sem_chamados_recentes(self, contatos):
@@ -446,14 +598,16 @@ class App(ctk.CTk):
         try:
             if not fila_do_dia.dentro_do_horario():
                 self._escrever("Fora do horário de envio (segunda a sábado, 8h às 20h). Nada enviado.", AVISO)
-            elif self._buscar_fila():
-                lote = self._sem_chamados_recentes(self.contatos)[:fila_do_dia.configuracao()["limite"]]
+            else:
+                cfg = fila_do_dia.configuracao()
+                self._aplicar_fila(*fila_do_dia.buscar(cfg))
+                lote = self._sem_chamados_recentes(self.contatos_fila)[:cfg["limite"]]
                 if not lote:
                     self._escrever("Ninguém novo para chamar hoje.", SUCESSO)
         except Exception as erro:
             self._escrever(str(erro), PERIGO)
         if lote:
-            self._iniciar(lote, teste=False)
+            self._iniciar(lote, teste=False, texto="", video=None)
         else:
             self.after(5000, self._sair)
 
@@ -487,28 +641,60 @@ class App(ctk.CTk):
         if self._pronto():
             self._iniciar([dados.Contato(self.nome_teste.get().strip(), numero)], teste=True)
 
+    def _limite(self):
+        try:
+            limite = int(self.limite.get())
+            assert limite > 0
+            return limite
+        except (ValueError, AssertionError):
+            messagebox.showwarning("Máximo inválido", "Informe um número maior que zero em 'Máximo desta vez'.")
+
+    def _horario_ok(self) -> bool:
+        if fila_do_dia.dentro_do_horario():
+            return True
+        messagebox.showwarning("Fora do horário", "A fila só é enviada de segunda a sábado, das 8h às 20h.")
+        return False
+
+    def _enviar(self):
+        if self.aba == ABA_FILA:
+            self._enviar_fila()
+        else:
+            self._enviar_lista()
+
+    def _enviar_fila(self):
+        if not self.contatos_fila:
+            messagebox.showinfo("Fila vazia", "Clique em Atualizar fila.")
+            return
+        limite = self._limite()
+        if not limite or not self._horario_ok():
+            return
+        pendentes = self._sem_chamados_recentes(self.contatos_fila)
+        if not pendentes:
+            messagebox.showinfo("Nada a enviar", "Todos da fila já foram chamados nos últimos dias.")
+            return
+        lote = pendentes[:limite]
+        if messagebox.askyesno("Confirmar envio", f"Enviar a fila do dia para {len(lote)} pessoa(s)?"
+                               + ("\nModo de teste ligado." if self.fila_de_teste else "")):
+            self._iniciar(lote, teste=False, texto="", video=None)
+
     def _enviar_lista(self):
         if not self.contatos:
             messagebox.showwarning("Falta a lista", "Escolha a planilha no passo 2.")
             return
-        modo_fila = self._modo_fila()
-        if modo_fila:
+        por_pessoa = self._modo_fila()
+        if por_pessoa:
             if self.video and not Path(self.video).exists():
                 messagebox.showwarning("Arquivo não encontrado", "Anexe o arquivo de novo ou clique em Remover anexo.")
                 return
+            if not self._horario_ok():
+                return
         elif not self._pronto():
             return
-        try:
-            limite = int(self.limite.get())
-            assert limite > 0
-        except (ValueError, AssertionError):
-            messagebox.showwarning("Máximo inválido", "Informe um número maior que zero em 'Máximo desta vez'.")
+        limite = self._limite()
+        if not limite:
             return
         fila = self.contatos
-        if modo_fila:
-            if not fila_do_dia.dentro_do_horario():
-                messagebox.showwarning("Fora do horário", "A fila só é enviada de segunda a sábado, das 8h às 20h.")
-                return
+        if por_pessoa:
             fila = self._sem_chamados_recentes(fila)
         elif self.pular.get():
             feitos = self.historico.ja_enviados(self.publico["id"], self._chave_envio(self._texto(), self.video))
@@ -517,24 +703,24 @@ class App(ctk.CTk):
             messagebox.showinfo("Nada a enviar", "Todos dessa lista já receberam este envio.")
             return
         lote = fila[:limite]
-        modelo = "mensagem escrita por você" if self.seletor_modo.get() == MODO_LIVRE else self.lista_modelos.get()
-        if modo_fila:
-            anexo = f"\nTodos recebem o anexo {Path(self.video).name}." if self.video else ""
-            if messagebox.askyesno("Confirmar envio", f"Enviar a fila para {len(lote)} pessoa(s)?{anexo}"):
-                self._iniciar(lote, teste=False)
-        elif messagebox.askyesno(
-                "Confirmar envio",
-                f"Público: {self.publico['nome']}\nMensagem: {modelo}\nAnexo: {Path(self.video).name if self.video else 'nenhum (só texto)'}\n\n"
-                f"Enviar agora para {len(lote)} contato(s)?"
-                + (f"\n{len(fila) - len(lote)} ficam para a próxima vez." if len(fila) > len(lote) else "")):
+        if por_pessoa:
+            mensagem = "a da planilha, uma por pessoa"
+        else:
+            mensagem = "escrita por você" if self.seletor_modo.get() == MODO_LIVRE else self.lista_modelos.get()
+        anexo = Path(self.video).name if self.video else "nenhum (só texto)"
+        sobra = f"\n{len(fila) - len(lote)} ficam para a próxima vez." if len(fila) > len(lote) else ""
+        if messagebox.askyesno("Confirmar envio", f"Mensagem: {mensagem}\nAnexo: {anexo}\n\n"
+                               f"Enviar agora para {len(lote)} contato(s)?{sobra}"):
             self._iniciar(lote, teste=False)
 
-    def _iniciar(self, lote, teste):
+    def _iniciar(self, lote, teste, texto=None, video=""):
         self.parar.clear()
         self._travar(True)
         self.barra.set(0)
-        # Copia o que está na tela: o envio não muda se alguém mexer depois.
-        self.tarefas.put((lote, teste, self.publico["id"], self._texto(), self.video))
+        # Copia o que está na tela: o envio não muda se alguém mexer depois. A fila do dia vai sem texto nem anexo da tela.
+        texto = self._texto() if texto is None else texto
+        video = self.video if video == "" else video
+        self.tarefas.put((lote, teste, self.publico["id"], texto, video))
 
     def _trabalhador(self):
         while True:
@@ -581,6 +767,7 @@ class App(ctk.CTk):
                 chave = f"fila {contato.situacao}" if contato.mensagem and not video else self._chave_envio(texto, video)
                 self.historico.registrar(contato.publico or publico, contato, chave, status, detalhe)
                 if contato.situacao:
+                    self.fila.put(("resultado", contato.numero, contato.situacao, status))
                     try:
                         fila_do_dia.devolver(fila_do_dia.configuracao(), contato, status)
                     except Exception as erro:
@@ -623,7 +810,7 @@ class App(ctk.CTk):
             item.configure(state="disabled" if ocupado else "normal")
         self.botao_parar.configure(state="normal" if ocupado else "disabled")
         self.botao_teste.configure(text="Enviando..." if ocupado else "Enviar teste")
-        self.botao_enviar.configure(text="Enviando..." if ocupado else "Enviar para a lista")
+        self.botao_enviar.configure(text=self._texto_do_botao())
 
     def _escrever(self, texto, cor=SUAVE):
         self.log.configure(state="normal")
@@ -641,6 +828,16 @@ class App(ctk.CTk):
             item = self.fila.get()
             if item[0] == "log":
                 self._escrever(item[1], item[2])
+            elif item[0] == "resultado":
+                self._marcar_resultado(*item[1:])
+            elif item[0] == "fila_ok":
+                self._fim_da_busca()
+                self._aplicar_fila(*item[1:])
+            elif item[0] == "fila_erro":
+                self._fim_da_busca()
+                self._escrever(item[1], PERIGO)
+                if not self.contatos_fila:
+                    self._avisar_vazio(item[1])
             elif item[0] == "barra":
                 self.barra.set(item[1])
             elif item[0] == "fim":

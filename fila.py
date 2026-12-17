@@ -1,5 +1,6 @@
 """Fila diária: busca no dashboard quem chamar, devolve o resultado e agenda a execução no Windows."""
 import json
+import re
 import subprocess
 import sys
 import urllib.error
@@ -75,7 +76,7 @@ def buscar(cfg: dict) -> tuple:
         numero = formatar_telefone(i["telefone"])
         if numero and i["mensagem"]:
             contatos.append(Contato(i.get("nome") or "", numero, i["mensagem"], i["publico"], i["situacao"],
-                                    str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or "")))
+                                    str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or ""), i.get("rotulo") or ""))
     return contatos, bool(resposta.get("modo_teste"))
 
 
@@ -108,6 +109,14 @@ def agendar(horario: str):
         raise RuntimeError("O agendamento só funciona no TuduDisparador.exe.")
     _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", TAREFA, "/ST", horario.zfill(5),
               "/TR", f'"{sys.executable}" --fila-do-dia')
+
+
+def horario_agendado() -> str:
+    """Horário da tarefa diária do Windows, ou vazio se não houver."""
+    resultado = subprocess.run(["schtasks", "/Query", "/TN", TAREFA, "/XML"], capture_output=True, text=True,
+                               errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    achou = re.search(r"<StartBoundary>[^T]+T(\d\d:\d\d)", resultado.stdout or "")
+    return achou.group(1) if resultado.returncode == 0 and achou else ""
 
 
 def cancelar_agendamento():
