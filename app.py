@@ -22,7 +22,7 @@ MODO_MODELO, MODO_LIVRE = "Usar um modelo", "Escrever a minha"
 LIMITE_VIDEO_MB = 64
 IMAGENS = (".jpg", ".jpeg", ".png")
 MOTIVOS_DE_CLIENTE = {"combinou_sem_pagar", "proposta_sem_resposta", "tutorial_cliente", "pedido_sem_proposta",
-                      "cliente_sem_pedido"}
+                      "cliente_sem_pedido", "remarketing"}
 ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
 COR_FILA = "#f80e6e"
 RESULTADOS = {"enviado": "✔ Enviado", "não confirmado": "? Conferir", "número inválido": "✖ Número inválido",

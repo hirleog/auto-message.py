@@ -24,6 +24,7 @@ MOTIVOS = {
     "pedido_sem_proposta": "Pedido sem proposta",
     "prestador_sem_proposta": "Prestador sem proposta",
     "cliente_sem_pedido": "Cliente sem pedido",
+    "remarketing": "Já contratou: chamar de novo",
 }
 PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None}
 
