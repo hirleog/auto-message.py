@@ -2,6 +2,7 @@
 import hashlib
 import os
 import queue
+import subprocess
 import sys
 import threading
 from datetime import datetime
@@ -394,7 +395,7 @@ class App(ctk.CTk):
         return True
 
     def _configurar_acesso(self):
-        os.startfile(fila_do_dia.arquivo_de_configuracao(), "edit")
+        subprocess.Popen(["notepad.exe", str(fila_do_dia.arquivo_de_configuracao())])
 
     def _agendar(self):
         try:
