@@ -177,6 +177,7 @@ class Contato:
     pedido: str = ""
     pessoa: str = ""
     rotulo: str = ""  # motivo por extenso, para mostrar na tela
+    contexto: str = ""  # por que entrou na fila, com o trecho da conversa (só na tela)
     anexo: str = ""  # nome de um arquivo da pasta "midias" que acompanha a mensagem
 
 

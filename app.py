@@ -21,7 +21,8 @@ SUCESSO, AVISO, PERIGO = "#2e7d32", "#b26a00", "#d32f2f"
 MODO_MODELO, MODO_LIVRE = "Usar um modelo", "Escrever a minha"
 LIMITE_VIDEO_MB = 64
 IMAGENS = (".jpg", ".jpeg", ".png")
-MOTIVOS_DE_CLIENTE = {"combinou_sem_pagar", "proposta_sem_resposta", "tutorial_cliente", "pedido_sem_proposta",
+MOTIVOS_DE_CLIENTE = {"combinou_sem_pagar", "valor_sem_resposta", "pergunta_sem_resposta", "proposta_sem_resposta",
+                      "tutorial_cliente", "pedido_sem_proposta",
                       "cliente_sem_pedido", "remarketing"}
 ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
 COR_FILA = "#f80e6e"
@@ -221,7 +222,10 @@ class App(ctk.CTk):
         previa.grid(row=0, column=0, sticky="nsew")
         self.titulo_previa = ctk.CTkLabel(previa, text="", font=self.fonte(13, titulo=True), text_color=TINTA)
         self.titulo_previa.pack(anchor="w", padx=16, pady=(10, 4))
+        self.contexto = ctk.CTkLabel(previa, text="", font=self.fonte(12), text_color=SUAVE, anchor="w",
+                                     justify="left", wraplength=420)
         balao = ctk.CTkFrame(previa, fg_color="#d9fdd3", corner_radius=14)
+        self.balao = balao
         balao.pack(anchor="e", padx=14, pady=(0, 14), fill="both", expand=True)
         self.previa_video = ctk.CTkLabel(balao, text="", fg_color="#111b21", text_color="white",
                                          corner_radius=10, width=280, height=44, font=self.fonte(12))
@@ -343,12 +347,12 @@ class App(ctk.CTk):
         grade.pack(fill="x", padx=14, pady=(2, 10))
         self.filtros = {}
         for i, (situacao, nome) in enumerate(fila_do_dia.MOTIVOS.items()):
-            grade.grid_columnconfigure(i % 2, weight=1, uniform="m")
+            grade.grid_columnconfigure(i % 3, weight=1, uniform="m")
             caixa = ctk.CTkCheckBox(grade, text=f"{nome} (0)", font=self.fonte(12), text_color=TINTA,
                                     checkbox_width=18, checkbox_height=18, fg_color=COR_FILA,
                                     hover_color=escurecer(COR_FILA), command=self._preencher_tabela)
             caixa.select()
-            caixa.grid(row=i // 2, column=i % 2, sticky="w", pady=2)
+            caixa.grid(row=i // 3, column=i % 3, sticky="w", pady=2)
             self.filtros[situacao] = caixa
             self.travaveis.append(caixa)
 
@@ -491,6 +495,11 @@ class App(ctk.CTk):
             titulo = f"Como o {self.publico['nome'].lower()} vai receber"
             texto = dados.montar_mensagem(self._texto(), self.contatos[0].nome if self.contatos else "Maria")
         self.titulo_previa.configure(text=titulo)
+        porque = contato.contexto if self.aba == ABA_FILA and contato else ""
+        self.contexto.pack_forget()
+        if porque:
+            self.contexto.configure(text=porque)
+            self.contexto.pack(anchor="w", fill="x", padx=16, pady=(0, 8), before=self.balao)
         self.previa_texto.configure(state="normal")
         self.previa_texto.delete("1.0", "end")
         self.previa_texto.insert("1.0", texto)

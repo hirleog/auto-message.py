@@ -14,8 +14,10 @@ TAREFA = "TuduDisparadorFila"
 DIAS_ENTRE_CONTATOS = 3
 # Mesmos motivos e nomes da API (dash-api, fila-regras.ts), na ordem de prioridade.
 MOTIVOS = {
-    "combinou_sem_pagar": "Combinaram e não pagou",
-    "proposta_sem_resposta": "Proposta sem resposta",
+    "combinou_sem_pagar": "Fechado, falta pagar",
+    "valor_sem_resposta": "Enviou valor ou horário",
+    "pergunta_sem_resposta": "Profissional perguntou",
+    "proposta_sem_resposta": "Profissional respondeu",
     "prestador_sem_resposta": "Prestador não respondeu",
     "tutorial_aprovado": "Aprovado: vídeo tutorial",
     "tutorial_cliente": "Cliente novo: vídeo tutorial",
@@ -101,7 +103,8 @@ def buscar(cfg: dict) -> tuple:
         numero = formatar_telefone(i["telefone"])
         if numero and i["mensagem"]:
             contatos.append(Contato(i.get("nome") or "", numero, i["mensagem"], i["publico"], i["situacao"],
-                                    str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or ""), i.get("rotulo") or "", i.get("anexo") or ""))
+                                    str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or ""), i.get("rotulo") or "", anexo=i.get("anexo") or "",
+                                    contexto=i.get("contexto") or ""))
     return contatos, bool(resposta.get("modo_teste"))
 
 
