@@ -99,6 +99,8 @@ class App(ctk.CTk):
         self.after(150, self._ler_fila)
         self._mostrar_chave()
         self._mostrar_ultimo()
+        if not automatico and fila_do_dia.estado_da_chave() == "salva":
+            self._avisar_dashboard()
         if automatico:
             self.after(1500, self._rodar_automatico)
         elif fila_do_dia.estado_da_chave() == "salva":
@@ -705,6 +707,21 @@ class App(ctk.CTk):
                                        text_color=SUAVE)
             self.botao_cancelar.pack_forget()
 
+    def _avisar_dashboard(self):
+        """Em segundo plano: o painel da Tudü mostra o histórico e o horário agendado. Falha aqui não atrapalha nada."""
+        def enviar():
+            try:
+                fila_do_dia.sincronizar_com_o_dashboard()
+            except Exception as erro:
+                self.fila.put(("log", f"O painel não recebeu o histórico dos disparos: {erro}", AVISO))
+        threading.Thread(target=enviar, daemon=True).start()
+
+    def _avisar_execucao(self):
+        try:
+            fila_do_dia.avisar_execucao(self.execucao)
+        except Exception as erro:
+            self._escrever(f"O painel não recebeu o resultado deste disparo: {erro}", AVISO)
+
     def _historico(self) -> list:
         return fila_do_dia.historico_das_execucoes(datetime.now(), fila_do_dia.horario_agendado())
 
@@ -785,6 +802,7 @@ class App(ctk.CTk):
             messagebox.showerror("Não agendou", str(erro))
             return
         self._mostrar_agendamento()
+        self._avisar_dashboard()
         self._escrever(f"Agendado: todo dia às {self.horario.get().strip()} o robô busca a fila e envia.", SUCESSO)
 
     def _cancelar_agendamento(self):
@@ -794,6 +812,7 @@ class App(ctk.CTk):
             messagebox.showerror("Não cancelou", str(erro))
             return
         self._mostrar_agendamento()
+        self._avisar_dashboard()
         self._escrever("Agendamento cancelado.", AVISO)
 
     def _sem_chamados_recentes(self, contatos):
@@ -806,6 +825,10 @@ class App(ctk.CTk):
         """Sem ninguém na frente: nada de janelas de pergunta; tudo vai para o log do dia."""
         self._escrever(f"Execução automática de {datetime.now():%d/%m/%Y %H:%M}.")
         self.execucao = fila_do_dia.iniciar_execucao()
+        try:
+            fila_do_dia.sincronizar_com_o_dashboard()  # o painel fica sabendo do horário e do disparo em andamento
+        except Exception as erro:
+            self._escrever(f"O painel não recebeu o horário e o início deste disparo: {erro}", AVISO)
         lote, motivo = [], ("nada", "")
         try:
             if not fila_do_dia.dentro_do_horario():
@@ -827,6 +850,7 @@ class App(ctk.CTk):
             self._iniciar(lote, teste=False, texto="", video=None)
         else:
             fila_do_dia.finalizar_execucao(self.execucao, *motivo[:1], detalhe=motivo[1])
+            self._avisar_execucao()
             self.after(5000, self._sair)
 
     def _fechar_execucao(self):
@@ -840,6 +864,7 @@ class App(ctk.CTk):
             resultado = "falhou"
         detalhe = "" if resultado == "ok" else self.ultimo_problema
         fila_do_dia.finalizar_execucao(self.execucao, resultado, c["enviado"], c["conferir"], c["falhou"], detalhe)
+        self._avisar_execucao()
 
     # ============================================================ envio
 

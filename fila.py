@@ -102,7 +102,7 @@ def dentro_do_horario(agora: datetime = None) -> bool:
     return agora.weekday() != 6 and 8 <= agora.hour < 20
 
 
-def _chamar(cfg: dict, caminho: str, corpo: dict = None) -> dict:
+def _chamar(cfg: dict, caminho: str, corpo: dict = None, espera: int = 60) -> dict:
     endereco = str(cfg["endereco"]).rstrip("/")
     partes = urlparse(endereco)
     if partes.scheme != "https" and partes.hostname not in ("localhost", "127.0.0.1"):
@@ -115,7 +115,7 @@ def _chamar(cfg: dict, caminho: str, corpo: dict = None) -> dict:
         headers={"x-robo-chave": cfg["chave"], "Content-Type": "application/json", "User-Agent": "TuduDisparador"},
     )
     try:
-        with urllib.request.urlopen(pedido, timeout=60) as resposta:
+        with urllib.request.urlopen(pedido, timeout=espera) as resposta:
             return json.loads(resposta.read().decode("utf-8"))
     except urllib.error.HTTPError as erro:
         motivo = {401: "a chave foi recusada ou não está configurada no servidor",
@@ -258,6 +258,30 @@ def historico_das_execucoes(agora: datetime, horario: str, dias: int = 21) -> li
         linhas.append({"dia": chave, "hora": horario, "resultado": "nao_rodou", "enviados": 0, "conferir": 0,
                        "falhas": 0, "detalhe": "O Windows não abriu o programa neste dia."})
     return linhas
+
+
+CAMPOS_DA_EXECUCAO = ("dia", "hora", "resultado", "enviados", "conferir", "falhas", "detalhe")
+
+
+def avisar_execucao(identificador: str) -> None:
+    """Manda ao dashboard o estado de uma execução. Repetir é seguro: o servidor atualiza pelo id."""
+    for e in _ler_execucoes():
+        if e["id"] == identificador:
+            _chamar(configuracao(), "/robo/fila-ativacao/execucao", {"id": e["id"], **{c: e[c] for c in CAMPOS_DA_EXECUCAO}},
+                    espera=20)
+
+
+def sincronizar_com_o_dashboard() -> None:
+    """Horário agendado e execuções recentes, para o painel mostrar o histórico e avisar o dia que não rodou."""
+    cfg = configuracao()
+    horario = horario_agendado()
+    if horario and not cfg.get("agendado_desde"):
+        cfg["agendado_desde"] = f"{datetime.now():%Y-%m-%d}"
+        arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    _chamar(cfg, "/robo/fila-ativacao/agendamento",
+            {"horario": horario or None, "desde": cfg.get("agendado_desde")}, espera=20)
+    for e in _ler_execucoes()[-30:]:
+        avisar_execucao(e["id"])
 
 
 def cancelar_agendamento():
