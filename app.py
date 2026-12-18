@@ -255,6 +255,7 @@ class App(ctk.CTk):
         self.pular.select()
         self.pular.pack(side="left")
         self.limite = ctk.CTkEntry(opcoes, width=56, height=28, corner_radius=8, border_color=BORDA)
+        self.limite.bind("<KeyRelease>", lambda _: self._pintar())
         self.limite.insert(0, "50")
         self.limite.pack(side="right")
         ctk.CTkLabel(opcoes, text="Máximo desta vez", font=self.fonte(12), text_color=TINTA).pack(
@@ -270,9 +271,14 @@ class App(ctk.CTk):
                                          command=self._parar)
         self.botao_parar.pack(side="left", padx=(8, 0))
 
-        self.barra = ctk.CTkProgressBar(lado, height=8, fg_color=BORDA)
+        quadro_barra = ctk.CTkFrame(lado, fg_color="transparent")
+        quadro_barra.grid(row=3, column=0, sticky="ew", pady=(6, 6))
+        self.info_pendentes = ctk.CTkLabel(quadro_barra, text="", font=self.fonte(12, titulo=True), text_color=TINTA,
+                                           anchor="w", justify="left", wraplength=520)
+        self.info_pendentes.pack(fill="x", pady=(0, 4))
+        self.barra = ctk.CTkProgressBar(quadro_barra, height=8, fg_color=BORDA)
         self.barra.set(0)
-        self.barra.grid(row=3, column=0, sticky="ew", pady=6)
+        self.barra.pack(fill="x")
         self.log = ctk.CTkTextbox(lado, height=60, corner_radius=14, border_width=1, border_color=BORDA, fg_color=CARTAO,
                                   text_color=SUAVE, wrap="word", font=self.fonte(12))
         self.log.grid(row=4, column=0, sticky="nsew")
@@ -511,7 +517,24 @@ class App(ctk.CTk):
         if self.aba == ABA_MANUAL:
             return "Enviar para a lista"
         total = len(self._marcados())
+        self._mostrar_pendentes(total)
         return f"Enviar selecionados ({total})" if total else "Nada selecionado"
+
+    def _mostrar_pendentes(self, total: int):
+        """Antes do envio: quantas mensagens estão marcadas e quantas saem desta vez (o máximo vale por envio)."""
+        if self.ocupado:
+            return
+        if self.aba != ABA_FILA or not total:
+            self.info_pendentes.configure(text="")
+            return
+        try:
+            maximo = int(self.limite.get())
+        except (ValueError, AttributeError):
+            maximo = 0
+        saem = min(total, maximo) if maximo > 0 else total
+        resto = total - saem
+        texto = f"Pendentes de envio: {total}  ·  saem agora: {saem}"
+        self.info_pendentes.configure(text=texto + (f"  ·  ficam para depois: {resto}" if resto else ""))
 
     def _selecionado(self):
         marcado = self.tabela.selection()
@@ -1100,6 +1123,7 @@ class App(ctk.CTk):
         self.parar.clear()
         self._travar(True)
         self.barra.set(0)
+        self.info_pendentes.configure(text=f"Pendentes de envio: {len(lote)}  ·  enviadas: 0")
         # Copia o que está na tela: o envio não muda se alguém mexer depois. A fila do dia vai sem texto nem anexo da tela.
         texto = self._texto() if texto is None else texto
         video = self.video if video == "" else video
@@ -1238,7 +1262,7 @@ class App(ctk.CTk):
                 falhas += 1
                 seguidas = seguidas + 1 if status == "erro" else 0
                 self.fila.put(("log", f"Falhou {rotulo}: {detalhe or status}", PERIGO))
-            self.fila.put(("barra", posicao / len(lote)))
+            self.fila.put(("barra", posicao / len(lote), posicao, len(lote), enviados, falhas))
 
             if not self.zap.aberto():
                 raise RuntimeError("A janela do Chrome foi fechada.")
@@ -1298,6 +1322,10 @@ class App(ctk.CTk):
                     self._avisar_vazio(item[1])
             elif item[0] == "barra":
                 self.barra.set(item[1])
+                feitas, total, enviadas, falhas = item[2], item[3], item[4], item[5]
+                self.info_pendentes.configure(
+                    text=f"Pendentes de envio: {total - feitas}  ·  processadas {feitas} de {total}  ·  "
+                         f"enviadas {enviadas}  ·  a conferir {feitas - enviadas - falhas}  ·  falhas {falhas}")
             elif item[0] == "fim":
                 self._travar(False)
                 self._escrever("Pronto. Já pode enviar de novo.", SUAVE)
