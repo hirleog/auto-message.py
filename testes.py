@@ -102,6 +102,36 @@ class Testes(unittest.TestCase):
         self.assertEqual(fila._nome_da_tarefa(0, "09:00"), fila.TAREFA)
         self.assertEqual(fila._nome_da_tarefa(2, "10:30"), fila.TAREFA + "-1030")
 
+    def test_niveis_agenda_e_teto(self):
+        from datetime import datetime
+        urgente = dados.Contato("A", "1", situacao="combinou_sem_pagar")
+        normal = dados.Contato("B", "2", situacao="tutorial_cliente")
+        baixa = dados.Contato("C", "3", situacao="remarketing")
+        todos = [baixa, normal, urgente]
+        self.assertEqual(fila.ordenar_por_prioridade(todos), [urgente, normal, baixa])
+        self.assertEqual(fila.filtrar_por_nivel(todos, "urgente"), [urgente])
+        self.assertEqual(fila.filtrar_por_nivel(todos, "todos"), todos)
+        for motivo in fila.MOTIVOS:  # todo motivo tem nível
+            self.assertIn(motivo, fila.NIVEL_DO_MOTIVO)
+        agenda = fila._ler_agenda([{"hora": "13:00", "nivel": "urgente", "max": 8}, {"hora": "9:00", "nivel": "xx"},
+                                   {"lixo": 1}, "texto"])
+        self.assertEqual([(l["hora"], l["nivel"]) for l in agenda], [("09:00", "todos"), ("13:00", "urgente")])
+        self.assertIsNone(fila.linha_da_agenda(datetime(2026, 12, 16, 8, 0), agenda))
+        self.assertEqual(fila.linha_da_agenda(datetime(2026, 12, 16, 13, 0, 5), agenda)["nivel"], "urgente")
+        self.assertEqual(fila.linha_da_agenda(datetime(2026, 12, 16, 12, 59), agenda)["hora"], "09:00")
+        self.assertEqual(sum(l["max"] for l in fila.AGENDA_SUGERIDA), fila.TETO_DIARIO)
+        with tempfile.TemporaryDirectory() as pasta:
+            fila.pasta_do_programa = dados.pasta_do_programa = lambda: Path(pasta)
+            fila.salvar_agenda(fila.AGENDA_SUGERIDA, 40)
+            cfg = fila.configuracao()
+            self.assertEqual((len(cfg["agenda"]), cfg["teto_diario"]), (8, 40))
+            h = dados.Historico(Path(pasta) / "envios.csv")
+            self.assertEqual(h.enviados_hoje(), 0)
+            h.registrar("cliente", urgente, "fila x", "enviado")
+            h.registrar("cliente", normal, "fila x", "não confirmado")
+            h.registrar("cliente", baixa, "fila x", "erro")
+            self.assertEqual(h.enviados_hoje(), 2)
+
     def test_comunidade_config_e_servidor(self):
         import json, threading
         from http.server import BaseHTTPRequestHandler, HTTPServer

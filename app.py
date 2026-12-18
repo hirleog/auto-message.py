@@ -335,18 +335,23 @@ class App(ctk.CTk):
         cartao.grid(row=3, column=0, sticky="ew", pady=(10, 0))
         linha = ctk.CTkFrame(cartao, fg_color="transparent")
         linha.pack(fill="x", padx=18, pady=(14, 4))
-        ctk.CTkLabel(linha, text="Envio automático, todo dia às", font=self.fonte(14, titulo=True),
+        ctk.CTkLabel(linha, text="Envio automático, todo dia", font=self.fonte(14, titulo=True),
                      text_color=TINTA).pack(side="left")
-        self.horario = ctk.CTkEntry(linha, width=66, height=34, corner_radius=10, border_color=BORDA)
-        self.horario.insert(0, "09:00")
-        self.horario.pack(side="left", padx=8)
-        self._botao(linha, "Agendar", self._agendar, width=90, height=34).pack(side="left")
+        self._botao(linha, "Agendar", self._agendar, width=90, height=34).pack(side="left", padx=(12, 0))
         self.botao_cancelar = self._botao(linha, "Cancelar", self._cancelar_agendamento, width=90, height=34,
                                           text_color=PERIGO)
         self._botao(linha, "+ Horário", self._adicionar_horario, width=90, height=34).pack(side="left", padx=(8, 0))
-        self.linha_extras = ctk.CTkFrame(cartao, fg_color="transparent")
-        self.linha_extras.pack(fill="x", padx=18)
-        self.extras = []  # (quadro, campo) dos horários além do primeiro
+        self._botao(linha, "Usar sugestão", self._usar_sugestao, width=120, height=34).pack(side="left", padx=(8, 0))
+        self.quadro_horarios = ctk.CTkFrame(cartao, fg_color="transparent")
+        self.quadro_horarios.pack(fill="x", padx=18, pady=(2, 0))
+        self.linhas = []  # um dicionário por horário: quadro, hora, nivel, maximo
+        linha = ctk.CTkFrame(cartao, fg_color="transparent")
+        linha.pack(fill="x", padx=18, pady=(2, 4))
+        ctk.CTkLabel(linha, text="Máximo de mensagens por dia neste número:", font=self.fonte(12),
+                     text_color=TINTA).pack(side="left")
+        self.teto = ctk.CTkEntry(linha, width=56, height=30, corner_radius=10, border_color=BORDA)
+        self.teto.insert(0, str(fila_do_dia.TETO_DIARIO))
+        self.teto.pack(side="left", padx=8)
         self.info_agenda = ctk.CTkLabel(cartao, text="", font=self.fonte(12), anchor="w", justify="left",
                                         wraplength=480)
         self.info_agenda.pack(fill="x", padx=18)
@@ -727,52 +732,98 @@ class App(ctk.CTk):
                     self.tabela.set(str(i), "envio", self.resultados[i])
                     self.tabela.see(str(i))
 
-    def _adicionar_horario(self, texto: str = ""):
-        """Mais um horário do dia. Só vale depois de clicar em Agendar."""
-        if len(self.extras) >= 11:
+    def _adicionar_horario(self, hora: str = "", nivel: str = "todos", maximo=""):
+        """Mais um horário do dia, com o nível de prioridade e o máximo daquele lote. Só vale depois de Agendar."""
+        if len(self.linhas) >= 12:
             return
-        quadro = ctk.CTkFrame(self.linha_extras, fg_color="transparent")
-        quadro.pack(side="left", padx=(0, 6), pady=(0, 4))
+        quadro = ctk.CTkFrame(self.quadro_horarios, fg_color="transparent")
+        quadro.pack(fill="x", pady=(0, 4))
         campo = ctk.CTkEntry(quadro, width=62, height=30, corner_radius=10, border_color=BORDA)
-        campo.insert(0, texto)
+        campo.insert(0, hora)
         campo.pack(side="left")
-        item = (quadro, campo)
+        escolha = ctk.StringVar(value=fila_do_dia.NIVEIS.get(nivel, fila_do_dia.NIVEIS["todos"]))
+        ctk.CTkOptionMenu(quadro, values=list(fila_do_dia.NIVEIS.values()), variable=escolha, width=160, height=30,
+                          corner_radius=10, fg_color=BORDA, button_color=BORDA, button_hover_color="#cbd5e1",
+                          text_color=TINTA, dropdown_text_color=TINTA).pack(side="left", padx=6)
+        ctk.CTkLabel(quadro, text="até", font=self.fonte(12), text_color=SUAVE).pack(side="left")
+        maxi = ctk.CTkEntry(quadro, width=48, height=30, corner_radius=10, border_color=BORDA,
+                            placeholder_text="máx.")
+        if maximo:
+            maxi.insert(0, str(maximo))
+        maxi.pack(side="left", padx=6)
+        ctk.CTkLabel(quadro, text="mensagens", font=self.fonte(12), text_color=SUAVE).pack(side="left")
+        item = {"quadro": quadro, "hora": campo, "nivel": escolha, "maximo": maxi}
         ctk.CTkButton(quadro, text="✕", width=26, height=30, fg_color="transparent", hover_color=BORDA,
-                      text_color=PERIGO, command=lambda: self._tirar_horario(item)).pack(side="left")
-        self.extras.append(item)
-        if not texto:
+                      text_color=PERIGO, command=lambda: self._tirar_horario(item)).pack(side="left", padx=(6, 0))
+        self.linhas.append(item)
+        if not hora:
             campo.focus_set()
 
     def _tirar_horario(self, item):
-        item[0].destroy()
-        self.extras.remove(item)
+        item["quadro"].destroy()
+        self.linhas.remove(item)
 
-    def _horarios_digitados(self) -> list:
-        return [self.horario.get().strip()] + [c.get().strip() for _, c in self.extras if c.get().strip()]
+    def _limpar_horarios(self):
+        for item in self.linhas:
+            item["quadro"].destroy()
+        self.linhas = []
+
+    def _agenda_digitada(self) -> list:
+        """Linhas preenchidas: [{hora, nivel, max}]. Máximo vazio vale o "Máximo desta vez"."""
+        por_nome = {nome: chave for chave, nome in fila_do_dia.NIVEIS.items()}
+        agenda = []
+        for item in self.linhas:
+            hora = item["hora"].get().strip()
+            if not hora:
+                continue
+            texto = item["maximo"].get().strip()
+            if texto and (not texto.isdigit() or int(texto) < 1):
+                raise RuntimeError(f"O máximo do horário {hora} precisa ser um número maior que zero (ou fique vazio).")
+            agenda.append({"hora": hora, "nivel": por_nome.get(item["nivel"].get(), "todos"),
+                           "max": int(texto) if texto else 0})
+        return agenda
+
+    def _usar_sugestao(self):
+        """Preenche uma agenda em lotes pequenos ao longo do dia. Só vale depois de clicar em Agendar."""
+        self._limpar_horarios()
+        for l in fila_do_dia.AGENDA_SUGERIDA:
+            self._adicionar_horario(l["hora"], l["nivel"], l["max"])
+        self.teto.delete(0, "end")
+        self.teto.insert(0, str(fila_do_dia.TETO_DIARIO))
+        self.info_agenda.configure(
+            text="Sugestão carregada: urgentes (conversa parada) 5 vezes ao dia, normais 2 vezes e baixa prioridade "
+                 "uma vez no fim da tarde, em lotes pequenos. Ajuste se quiser e clique em Agendar para valer.",
+            text_color=AVISO)
 
     def _mostrar_agendamento(self):
         horas = fila_do_dia.horarios_agendados()
+        try:
+            cfg = fila_do_dia.configuracao()
+            agenda = {l["hora"]: l for l in cfg["agenda"]}
+            motivos = cfg["motivos"]
+            self.teto.delete(0, "end")
+            self.teto.insert(0, str(cfg["teto_diario"]))
+        except RuntimeError:
+            agenda, motivos = {}, None
         if horas:
-            self.horario.delete(0, "end")
-            self.horario.insert(0, horas[0])
-            for quadro, _ in self.extras:
-                quadro.destroy()
-            self.extras = []
-            for h in horas[1:]:
-                self._adicionar_horario(h)
-            try:
-                motivos = fila_do_dia.configuracao()["motivos"]
-            except RuntimeError:
-                motivos = None
+            self._limpar_horarios()
+            for h in horas:
+                l = agenda.get(h, {})
+                self._adicionar_horario(h, l.get("nivel", "todos"), l.get("max") or "")
             quais = "todos os motivos" if motivos is None else ", ".join(
                 fila_do_dia.MOTIVOS.get(m, m) for m in motivos)
-            quando = " e ".join([", ".join(horas[:-1]), horas[-1]]) if len(horas) > 1 else horas[0]
-            self.info_agenda.configure(text=f"✔ Agendado para as {quando}, enviando {quais}. Cada horário envia até o "
-                                            "máximo configurado; quem já recebeu o aviso não recebe de novo. Deixe o "
-                                            "computador ligado e este programa fechado nesses horários.",
-                                       text_color=SUCESSO)
+            partes = []
+            for h in horas:
+                l = agenda.get(h)
+                partes.append(f"{h} ({fila_do_dia.NIVEIS[l['nivel']].lower()}" + (f", até {l['max']}" if l["max"] else "")
+                              + ")" if l else h)
+            self.info_agenda.configure(text=f"✔ Agendado: {'; '.join(partes)}. Motivos marcados: {quais}. Quem já "
+                                            "recebeu o aviso não recebe de novo. Deixe o computador ligado e este "
+                                            "programa fechado nesses horários.", text_color=SUCESSO)
             self.botao_cancelar.pack(side="left", padx=8)
         else:
+            if not self.linhas:
+                self._adicionar_horario("09:00")
             self.info_agenda.configure(text="Ainda não agendado: a fila só é enviada quando você clicar no botão.",
                                        text_color=SUAVE)
             self.botao_cancelar.pack_forget()
@@ -929,15 +980,20 @@ class App(ctk.CTk):
             messagebox.showwarning("Nenhum motivo", "Marque ao menos um motivo para o envio automático.")
             return
         try:
+            agenda = self._agenda_digitada()
+            texto_teto = self.teto.get().strip()
+            if not texto_teto.isdigit() or int(texto_teto) < 1:
+                raise RuntimeError("O máximo por dia precisa ser um número maior que zero.")
             fila_do_dia.salvar_motivos(motivos)
-            fila_do_dia.agendar_varios(self._horarios_digitados())
+            fila_do_dia.agendar_varios([l["hora"] for l in agenda])
+            fila_do_dia.salvar_agenda(agenda, int(texto_teto))
         except Exception as erro:
             messagebox.showerror("Não agendou", str(erro))
             return
         self._mostrar_agendamento()
         self._avisar_dashboard()
-        self._escrever(f"Agendado: todo dia às {', '.join(fila_do_dia.horarios_agendados())} o robô busca a fila e envia.",
-                       SUCESSO)
+        self._escrever(f"Agendado: todo dia às {', '.join(fila_do_dia.horarios_agendados())}, no máximo "
+                       f"{int(texto_teto)} mensagens por dia.", SUCESSO)
 
     def _cancelar_agendamento(self):
         try:
@@ -973,9 +1029,24 @@ class App(ctk.CTk):
                 self._aplicar_fila(*fila_do_dia.buscar(cfg))
                 escolhidos = [fila_do_dia.com_anexo(c, self.anexos)
                               for c in fila_do_dia.filtrar_por_motivo(self.contatos_fila, cfg["motivos"])]
-                lote = self._sem_chamados_recentes(escolhidos)[:cfg["limite"]]
-                if not lote:
-                    self._escrever("Ninguém novo para chamar hoje.", SUCESSO)
+                linha = fila_do_dia.linha_da_agenda(datetime.now(), cfg["agenda"])
+                maximo = cfg["limite"]
+                if linha:
+                    escolhidos = fila_do_dia.filtrar_por_nivel(escolhidos, linha["nivel"])
+                    maximo = linha["max"] or maximo
+                    self._escrever(f"Horário das {linha['hora']}: {fila_do_dia.NIVEIS[linha['nivel']].lower()}, "
+                                   f"até {maximo} mensagens.")
+                restante = cfg["teto_diario"] - self.historico.enviados_hoje()
+                if restante <= 0:
+                    self._escrever(f"Teto de {cfg['teto_diario']} mensagens por dia atingido. Nada enviado agora.", AVISO)
+                    motivo = ("nada", f"Teto diário de {cfg['teto_diario']} mensagens atingido.")
+                else:
+                    candidatos = self._sem_chamados_recentes(fila_do_dia.ordenar_por_prioridade(escolhidos))
+                    lote = candidatos[:min(maximo, restante)]
+                    self._escrever(f"{len(candidatos)} na fila deste horário; saem {len(lote)} "
+                                   f"(máximo {maximo}, faltam {restante} para o teto de hoje).", SUAVE)
+                    if not lote:
+                        self._escrever("Ninguém novo para chamar neste horário.", SUCESSO)
         except Exception as erro:
             self._escrever(str(erro), PERIGO)
             motivo = ("erro", str(erro))
@@ -1079,6 +1150,17 @@ class App(ctk.CTk):
             messagebox.showinfo("Nada a enviar", "Todos os selecionados já foram chamados nos últimos dias.")
             return
         lote = pendentes[:limite]
+        try:
+            teto = fila_do_dia.configuracao()["teto_diario"]
+        except RuntimeError:
+            teto = fila_do_dia.TETO_DIARIO
+        hoje = self.historico.enviados_hoje()
+        if hoje + len(lote) > teto and not messagebox.askyesno(
+                "Passa do máximo do dia",
+                f"Hoje já saíram {hoje} mensagens e o máximo por dia é {teto}.\nEste envio ({len(lote)}) passa "
+                f"{hoje + len(lote) - teto} do máximo. Muito volume de uma vez aumenta o risco de bloqueio do número.\n\n"
+                "Enviar mesmo assim?"):
+            return
         if messagebox.askyesno("Confirmar envio", f"Enviar agora para {len(lote)} pessoa(s) selecionada(s)?"
                                + ("\nModo de teste ligado." if self.fila_de_teste else "")):
             self._iniciar(lote, teste=False, texto="", video=None)
@@ -1207,7 +1289,7 @@ class App(ctk.CTk):
 
     def _disparar(self, lote, teste, publico, texto, video):
         self.zap.abrir()
-        enviados = falhas = seguidas = 0
+        enviados = falhas = seguidas = problemas = 0
         pausas = []
         for posicao, contato in enumerate(lote, start=1):
             if self.parar.is_set():
@@ -1257,10 +1339,12 @@ class App(ctk.CTk):
                 self.fila.put(("log", f"Enviado para {rotulo}", SUCESSO))
             elif status == "não confirmado":
                 seguidas += 1
+                problemas += 1
                 self.fila.put(("log", f"Não deu para confirmar {rotulo}. Confira no WhatsApp.", AVISO))
             else:
                 falhas += 1
                 seguidas = seguidas + 1 if status == "erro" else 0
+                problemas += status == "erro"
                 self.fila.put(("log", f"Falhou {rotulo}: {detalhe or status}", PERIGO))
             self.fila.put(("barra", posicao / len(lote), posicao, len(lote), enviados, falhas))
 
@@ -1268,6 +1352,9 @@ class App(ctk.CTk):
                 raise RuntimeError("A janela do Chrome foi fechada.")
             if seguidas >= 3:
                 raise RuntimeError("Parei após 3 problemas seguidos. O WhatsApp pode ter mudado o layout.")
+            if posicao >= 6 and problemas / posicao >= 0.5:
+                raise RuntimeError(f"Parei: {problemas} de {posicao} envios deram problema. Pode ser bloqueio ou "
+                                   "restrição do número. Confira o WhatsApp antes de continuar.")
             if posicao < len(lote):
                 pausa = dados.proxima_pausa(pausas)
                 pausas.append(pausa)

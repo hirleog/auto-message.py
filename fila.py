@@ -32,10 +32,29 @@ MOTIVOS = {
     "cliente_sem_pedido": "Cliente sem pedido",
     "remarketing": "Já contratou: chamar de novo",
 }
+# Prioridade dos motivos: o que é conversa parada sai primeiro; reativação, por último e em pouca quantidade.
+NIVEIS = {"todos": "Todos os motivos", "urgente": "Urgentes", "normal": "Normais", "baixa": "Baixa prioridade"}
+NIVEL_DO_MOTIVO = {
+    "combinou_sem_pagar": "urgente", "valor_sem_resposta": "urgente", "pergunta_sem_resposta": "urgente",
+    "proposta_sem_resposta": "urgente", "prestador_sem_resposta": "urgente",
+    "tutorial_aprovado": "normal", "tutorial_cliente": "normal", "documento_recusado": "normal",
+    "documento_pendente": "normal",
+    "pedido_sem_proposta": "baixa", "prestador_sem_proposta": "baixa", "cliente_sem_pedido": "baixa",
+    "remarketing": "baixa",
+}
+ORDEM_DOS_NIVEIS = ("urgente", "normal", "baixa")
+TETO_DIARIO = 60  # mensagens por dia neste número (fila e envio manual somados)
+# Agenda sugerida: lotes pequenos ao longo do dia. Somam 60 mensagens, o mesmo do teto diário.
+AGENDA_SUGERIDA = [
+    {"hora": "09:00", "nivel": "urgente", "max": 8}, {"hora": "10:30", "nivel": "normal", "max": 6},
+    {"hora": "11:00", "nivel": "urgente", "max": 8}, {"hora": "13:00", "nivel": "urgente", "max": 8},
+    {"hora": "15:00", "nivel": "urgente", "max": 8}, {"hora": "16:00", "nivel": "normal", "max": 6},
+    {"hora": "17:00", "nivel": "urgente", "max": 8}, {"hora": "18:00", "nivel": "baixa", "max": 8},
+]
 # Comunidade de prestadores no WhatsApp: o robô posta ali os pedidos novos. Fica desligada até alguém preencher o nome e ligar.
 COMUNIDADE = {"nome": "", "link": "https://chat.whatsapp.com/F22bloaK2q23I6bEnB110N", "ligada": False}
 PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None, "anexos": {},
-          "comunidade": COMUNIDADE}
+          "comunidade": COMUNIDADE, "agenda": [], "teto_diario": TETO_DIARIO}
 
 
 def arquivo_de_configuracao():
@@ -50,9 +69,55 @@ def configuracao() -> dict:
         cfg = {**PADRAO, **json.loads(arquivo_de_configuracao().read_text(encoding="utf-8-sig"))}
         cfg["limite"] = max(1, int(cfg["limite"]))
         cfg["comunidade"] = {**COMUNIDADE, **(cfg["comunidade"] if isinstance(cfg["comunidade"], dict) else {})}
+        cfg["agenda"] = _ler_agenda(cfg["agenda"])
+        cfg["teto_diario"] = max(1, int(cfg["teto_diario"]))
         return cfg
     except (ValueError, TypeError):
         raise RuntimeError("O arquivo robo.json está com erro. Corrija ou apague o arquivo.")
+
+
+def _ler_agenda(bruto) -> list:
+    """Linhas {hora, nivel, max} válidas, em ordem de horário. Lixo no arquivo é ignorado."""
+    agenda = []
+    for linha in bruto if isinstance(bruto, list) else []:
+        try:
+            hora = datetime.strptime(str(linha["hora"]), "%H:%M").strftime("%H:%M")
+            nivel = linha.get("nivel") if linha.get("nivel") in NIVEIS else "todos"
+            maximo = int(linha.get("max") or 0)
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+        agenda.append({"hora": hora, "nivel": nivel, "max": max(0, maximo)})
+    return sorted(agenda, key=lambda l: l["hora"])
+
+
+def salvar_agenda(agenda: list, teto: int = None) -> None:
+    """Guarda o nível e o máximo de cada horário, e o teto de mensagens por dia."""
+    cfg = configuracao()
+    cfg["agenda"] = _ler_agenda(agenda)
+    if teto is not None:
+        cfg["teto_diario"] = max(1, int(teto))
+    arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def linha_da_agenda(agora: datetime, agenda: list):
+    """A linha da agenda que vale agora: a do último horário que já começou. None se não há agenda ou é cedo demais."""
+    hora = f"{agora:%H:%M}"
+    ja_comecou = [l for l in agenda if l["hora"] <= hora]
+    return ja_comecou[-1] if ja_comecou else None
+
+
+def nivel_do_motivo(situacao: str) -> str:
+    return NIVEL_DO_MOTIVO.get(situacao, "normal")
+
+
+def filtrar_por_nivel(contatos: list, nivel: str) -> list:
+    return list(contatos) if nivel in (None, "todos") else [c for c in contatos if nivel_do_motivo(c.situacao) == nivel]
+
+
+def ordenar_por_prioridade(contatos: list) -> list:
+    """Urgentes primeiro; dentro de cada nível, a ordem em que o servidor mandou."""
+    return sorted(contatos, key=lambda c: ORDEM_DOS_NIVEIS.index(nivel_do_motivo(c.situacao))
+                  if nivel_do_motivo(c.situacao) in ORDEM_DOS_NIVEIS else 1)
 
 
 def salvar_comunidade(nome: str, link: str, ligada: bool) -> None:

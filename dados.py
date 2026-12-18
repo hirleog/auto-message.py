@@ -324,6 +324,15 @@ class Historico:
             return {l["numero"] for l in csv.DictReader(f, delimiter=";")
                     if l["status"] in self.JA_RECEBEU and datetime.strptime(l["data"], "%d/%m/%Y %H:%M:%S") > limite}
 
+    def enviados_hoje(self) -> int:
+        """Mensagens que saíram hoje deste número (fila e envio manual): base do teto diário."""
+        if not self.arquivo.exists():
+            return 0
+        hoje = datetime.now().strftime("%d/%m/%Y")
+        with open(self.arquivo, encoding="utf-8-sig", newline="") as f:
+            return sum(1 for l in csv.DictReader(f, delimiter=";")
+                       if l["data"].startswith(hoje) and l["status"] in self.JA_RECEBEU)
+
     def registrar(self, publico, contato: Contato, video, status, detalhe=""):
         self.arquivo.parent.mkdir(parents=True, exist_ok=True)
         novo = not self.arquivo.exists()
