@@ -58,7 +58,7 @@ class App(ctk.CTk):
         self.automatico = automatico  # aberto pelo agendamento do Windows: envia sem perguntar e fecha
         ctk.set_appearance_mode("light")
         self.title("Disparador Tudü")
-        self.geometry("1040x640")
+        self.geometry("1120x760")
         self.minsize(900, 560)
         self.after(200, lambda: self.state("zoomed"))
 
@@ -152,7 +152,8 @@ class App(ctk.CTk):
         self.abas.set(ABA_FILA)
         self.abas.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         self.travaveis.append(self.abas)
-        self.painel_fila = ctk.CTkFrame(esquerda, fg_color="transparent")
+        # A coluna rola: em janela baixa a lista de pessoas mantém altura própria e o envio automático fica logo abaixo.
+        self.painel_fila = ctk.CTkScrollableFrame(esquerda, fg_color="transparent")
         self._montar_fila(self.painel_fila)
         passos = ctk.CTkScrollableFrame(esquerda, fg_color="transparent")
         self.painel_manual = passos
@@ -308,7 +309,7 @@ class App(ctk.CTk):
                          font=("Segoe UI Semibold", -int(12 * escala)))
         estilo.map("Fila.Treeview", background=[("selected", "#fde7f1")], foreground=[("selected", TINTA)])
         self.tabela = ttk.Treeview(caixa, columns=("marca", "nome", "telefone", "motivo", "envio"), show="headings",
-                                   style="Fila.Treeview", selectmode="browse", height=4)
+                                   style="Fila.Treeview", selectmode="browse", height=10)
         for coluna, titulo, largura in (("marca", "", 36), ("nome", "Nome", 110), ("telefone", "Telefone", 130),
                                         ("motivo", "Motivo", 200), ("envio", "Envio", 90)):
             self.tabela.heading(coluna, text=titulo, anchor="w")
