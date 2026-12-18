@@ -73,6 +73,43 @@ class Testes(unittest.TestCase):
             vazio = fila.historico_das_execucoes(agora, "09:15", dias=1)
             self.assertEqual(len(vazio), 1)
 
+    def test_comunidade_config_e_servidor(self):
+        import json, threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        recebidos = []
+
+        class Falso(BaseHTTPRequestHandler):
+            def _responder(self, corpo):
+                dados_ = json.dumps(corpo).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(dados_))); self.end_headers()
+                self.wfile.write(dados_)
+
+            def do_GET(self):
+                self._responder({"ligada": self.path.endswith("comunidade"), "itens": [{"id_pedido": "1", "mensagem": "m"}, {"id_pedido": "", "mensagem": "x"}]})
+
+            def do_POST(self):
+                recebidos.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.headers["x-robo-chave"]))
+                self._responder({"ok": True})
+
+            def log_message(self, *a):
+                pass
+
+        servidor = HTTPServer(("127.0.0.1", 0), Falso)
+        threading.Thread(target=servidor.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory() as pasta:
+            fila.pasta_do_programa = dados.pasta_do_programa = lambda: Path(pasta)
+            (Path(pasta) / "robo.json").write_text(json.dumps({"endereco": f"http://127.0.0.1:{servidor.server_port}", "chave": "k", "comunidade": {"nome": "Tudu"}}))
+            cfg = fila.configuracao()
+            self.assertEqual(cfg["comunidade"]["nome"], "Tudu")
+            self.assertTrue(cfg["comunidade"]["link"].startswith("https://chat.whatsapp.com/"))  # completou o que faltava
+            self.assertFalse(fila.comunidade_pronta(cfg))  # desligada por padrão
+            fila.salvar_comunidade("Tudu Prestadores", "https://chat.whatsapp.com/x", True)
+            self.assertTrue(fila.comunidade_pronta())
+            self.assertEqual(fila.buscar_comunidade(fila.configuracao()), [{"id_pedido": "1", "mensagem": "m"}])
+            fila.devolver_comunidade(fila.configuracao(), "1", "enviado")
+            self.assertEqual(recebidos, [("/robo/fila-ativacao/comunidade/resultado", {"itens": [{"id_pedido": "1", "status": "enviado"}]}, "k")])
+        servidor.shutdown()
+
     def test_horario(self):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 9, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 20, 0)))

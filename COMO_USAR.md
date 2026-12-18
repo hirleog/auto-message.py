@@ -94,6 +94,20 @@ Marque os motivos, clique em **📎 Anexar aos motivos marcados** e escolha uma 
 copiado para a pasta `midias` e vale no botão de enviar e no envio agendado, até você clicar em **Tirar anexo** (com
 os mesmos motivos marcados). Cada pessoa recebe um arquivo só: nos motivos de tutorial, o seu substitui o vídeo.
 
+## Comunidade de prestadores (novos pedidos)
+
+Depois da fila do dia, o envio automático também posta na comunidade do WhatsApp os pedidos novos (publicados nas últimas 24 h e sem prestador). Cada pedido vai **uma vez só**, com o link `use-tudu.com.br/shared/<pedido>` para o prestador se candidatar.
+
+1. Clique em **Comunidade**, escreva o nome **exatamente como aparece no WhatsApp** e clique em **Salvar**.
+2. Clique em **Conferir (não envia)**: o robô abre o grupo e diz o nome que achou. Só depois ligue a chave.
+3. Ligue **Enviar pedidos novos junto com o envio automático**. **Enviar agora** posta na hora os pedidos que ainda não foram.
+
+O número do robô precisa ser administrador da comunidade. O servidor só libera o envio com `COMUNIDADE_ATIVA=true`; na homologação fica desligado para nenhum pedido de teste chegar ao grupo de verdade.
+
+## Cliques nos links
+
+Com `LINK_RASTREIO_BASE` configurado no servidor, o link das mensagens passa pela API e o painel mostra quem clicou, por motivo, e quem ativou depois (cliente criou pedido, prestador mandou proposta). A prévia que o próprio WhatsApp gera não conta como clique.
+
 ## Levar para outro computador
 
 1. Copie só o `dist\TuduDisparador.exe` (pendrive ou Google Drive) para uma pasta própria, por exemplo

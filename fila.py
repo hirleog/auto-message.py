@@ -32,7 +32,10 @@ MOTIVOS = {
     "cliente_sem_pedido": "Cliente sem pedido",
     "remarketing": "Já contratou: chamar de novo",
 }
-PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None, "anexos": {}}
+# Comunidade de prestadores no WhatsApp: o robô posta ali os pedidos novos. Fica desligada até alguém preencher o nome e ligar.
+COMUNIDADE = {"nome": "", "link": "https://chat.whatsapp.com/F22bloaK2q23I6bEnB110N", "ligada": False}
+PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None, "anexos": {},
+          "comunidade": COMUNIDADE}
 
 
 def arquivo_de_configuracao():
@@ -46,9 +49,33 @@ def configuracao() -> dict:
     try:
         cfg = {**PADRAO, **json.loads(arquivo_de_configuracao().read_text(encoding="utf-8-sig"))}
         cfg["limite"] = max(1, int(cfg["limite"]))
+        cfg["comunidade"] = {**COMUNIDADE, **(cfg["comunidade"] if isinstance(cfg["comunidade"], dict) else {})}
         return cfg
     except (ValueError, TypeError):
         raise RuntimeError("O arquivo robo.json está com erro. Corrija ou apague o arquivo.")
+
+
+def salvar_comunidade(nome: str, link: str, ligada: bool) -> None:
+    cfg = configuracao()
+    cfg["comunidade"] = {"nome": nome.strip(), "link": link.strip(), "ligada": bool(ligada)}
+    arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def comunidade_pronta(cfg: dict = None) -> bool:
+    com = (cfg or configuracao())["comunidade"]
+    return bool(com["ligada"] and com["nome"].strip())
+
+
+def buscar_comunidade(cfg: dict):
+    """Pedidos novos que ainda não foram para a comunidade: [{"id_pedido", "mensagem"}]. None se o servidor não liberou."""
+    resposta = _chamar(cfg, "/robo/fila-ativacao/comunidade")
+    if not resposta.get("ligada"):
+        return None
+    return [i for i in resposta.get("itens", []) if i.get("id_pedido") and i.get("mensagem")]
+
+
+def devolver_comunidade(cfg: dict, id_pedido: str, status: str) -> None:
+    _chamar(cfg, "/robo/fila-ativacao/comunidade/resultado", {"itens": [{"id_pedido": str(id_pedido), "status": status}]})
 
 
 def salvar_motivos(motivos):

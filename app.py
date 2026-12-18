@@ -74,6 +74,7 @@ class App(ctk.CTk):
         self.execucao = None  # id da execução automática no histórico
         self.contagem = {"enviado": 0, "conferir": 0, "falhou": 0}
         self.lote_automatico = 0
+        self.comunidade_feita = False  # no envio automático, a comunidade vem depois da fila
         self.ultimo_problema = ""
         self.desmarcados = set()  # posições da fila que o usuário desmarcou
         self.resultados = {}  # posição da fila -> o que aconteceu no envio
@@ -349,6 +350,7 @@ class App(ctk.CTk):
         self.botao_acesso.pack(side="right")
         self._botao(linha, "Histórico dos disparos", self._abrir_historico, height=30, width=170).pack(
             side="right", padx=(0, 8))
+        self._botao(linha, "Comunidade", self._abrir_comunidade, height=30, width=110).pack(side="right", padx=(0, 8))
 
     def _montar_filtros(self, pai):
         """Quais motivos entram no envio. Valem para o botão e, ao agendar, para o envio automático."""
@@ -775,6 +777,69 @@ class App(ctk.CTk):
             ctk.CTkLabel(janela, text="Ainda não há envios automáticos.", text_color=SUAVE).place(relx=0.5, rely=0.5,
                                                                                                anchor="center")
 
+    def _abrir_comunidade(self):
+        """Nome e liga/desliga da comunidade de prestadores, mais dois botões de apoio (conferir e enviar agora)."""
+        com = fila_do_dia.configuracao()["comunidade"]
+        janela = ctk.CTkToplevel(self)
+        janela.title("Comunidade de prestadores")
+        janela.geometry("560x400")
+        janela.configure(fg_color=FUNDO)
+        janela.after(200, janela.lift)
+        ctk.CTkLabel(janela, text="Novos pedidos na comunidade do WhatsApp", font=self.fonte(15, titulo=True),
+                     anchor="w").pack(fill="x", padx=18, pady=(14, 2))
+        ctk.CTkLabel(janela, text="Cada pedido novo vai uma vez, com o link para o prestador se candidatar. "
+                     "O número deste robô precisa ser administrador da comunidade.", font=self.fonte(12), text_color=SUAVE,
+                     anchor="w", justify="left", wraplength=520).pack(fill="x", padx=18)
+        ctk.CTkLabel(janela, text="Nome da comunidade (igual ao do WhatsApp)", font=self.fonte(12), anchor="w").pack(
+            fill="x", padx=18, pady=(12, 0))
+        nome = ctk.CTkEntry(janela)
+        nome.insert(0, com["nome"])
+        nome.pack(fill="x", padx=18)
+        ctk.CTkLabel(janela, text="Link de convite (só como registro)", font=self.fonte(12), anchor="w").pack(
+            fill="x", padx=18, pady=(8, 0))
+        link = ctk.CTkEntry(janela)
+        link.insert(0, com["link"])
+        link.pack(fill="x", padx=18)
+        ligada = ctk.CTkSwitch(janela, text="Enviar pedidos novos junto com o envio automático")
+        if com["ligada"]:
+            ligada.select()
+        ligada.pack(anchor="w", padx=18, pady=(12, 0))
+        resposta = ctk.CTkLabel(janela, text="", font=self.fonte(12), anchor="w", justify="left", wraplength=520)
+
+        def salvar():
+            fila_do_dia.salvar_comunidade(nome.get(), link.get(), bool(ligada.get()))
+            resposta.configure(text="Salvo.", text_color=SUCESSO)
+
+        def conferir():
+            salvar()
+            if not nome.get().strip():
+                resposta.configure(text="Escreva o nome da comunidade.", text_color=AVISO)
+                return
+            resposta.configure(text="Abrindo a comunidade no WhatsApp. Nada será enviado.", text_color=SUAVE)
+            self.tarefas.put(("comunidade_abrir",))
+
+        def enviar_agora():
+            salvar()
+            if not fila_do_dia.comunidade_pronta():
+                resposta.configure(text="Escreva o nome e ligue a chave acima.", text_color=AVISO)
+                return
+            if self.ocupado:
+                resposta.configure(text="Espere o envio atual terminar.", text_color=AVISO)
+                return
+            if not self._horario_ok():
+                return
+            if messagebox.askyesno("Enviar agora", "Enviar à comunidade os pedidos novos que ainda não foram?"):
+                self._travar(True)
+                self.tarefas.put(("comunidade",))
+                resposta.configure(text="Enviando. Acompanhe pelo registro do programa.", text_color=SUAVE)
+
+        botoes = ctk.CTkFrame(janela, fg_color="transparent")
+        botoes.pack(fill="x", padx=18, pady=(14, 4))
+        self._botao(botoes, "Salvar", salvar, height=32, width=90).pack(side="left")
+        self._botao(botoes, "Conferir (não envia)", conferir, height=32, width=160).pack(side="left", padx=8)
+        self._botao(botoes, "Enviar agora", enviar_agora, height=32, width=120).pack(side="left")
+        resposta.pack(fill="x", padx=18, pady=(6, 0))
+
     def _mostrar_chave(self):
         """Reconfere a cada 2 s, para o aviso mudar assim que o robo.json for salvo no Bloco de Notas."""
         texto, cor, botao = {
@@ -851,7 +916,21 @@ class App(ctk.CTk):
         else:
             fila_do_dia.finalizar_execucao(self.execucao, *motivo[:1], detalhe=motivo[1])
             self._avisar_execucao()
-            self.after(5000, self._sair)
+            if not self._comunidade_depois():
+                self.after(5000, self._sair)
+
+    def _comunidade_depois(self) -> bool:
+        """No envio automático, depois da fila vêm os pedidos novos da comunidade. True se isso foi iniciado."""
+        self.comunidade_feita = True
+        try:
+            if not fila_do_dia.comunidade_pronta():
+                return False
+        except Exception:
+            return False
+        self.parar.clear()
+        self._travar(True)
+        self.tarefas.put(("comunidade",))
+        return True
 
     def _fechar_execucao(self):
         """Resultado do envio automático para o histórico, depois que o último contato foi tratado."""
@@ -987,12 +1066,74 @@ class App(ctk.CTk):
                 self.zap.fechar()
                 return
             try:
-                self._disparar(*tarefa)
+                if tarefa == ("comunidade",):
+                    self._postar_na_comunidade()
+                elif tarefa == ("comunidade_abrir",):
+                    self._conferir_comunidade()
+                else:
+                    self._disparar(*tarefa)
             except Cancelado:
                 self.fila.put(("log", "Envio interrompido.", AVISO))
             except Exception as erro:
                 self.fila.put(("log", str(erro), PERIGO))
             self.fila.put(("fim",))
+
+    def _conferir_comunidade(self):
+        """Só abre o grupo e diz o nome que achou. Serve para validar o nome antes de ligar o envio."""
+        com = fila_do_dia.configuracao()["comunidade"]
+        self.zap.abrir()
+        titulo = self.zap.abrir_grupo(com["nome"], com["link"])
+        self.fila.put(("log", f'Comunidade encontrada: "{titulo}". Nada foi enviado.', SUCESSO))
+
+    def _postar_na_comunidade(self):
+        """Posta no grupo os pedidos novos que o servidor ainda não registrou como enviados."""
+        cfg = fila_do_dia.configuracao()
+        if not fila_do_dia.comunidade_pronta(cfg):
+            return
+        if not fila_do_dia.dentro_do_horario():
+            self.fila.put(("log", "Comunidade: fora do horário de envio. Fica para a próxima.", AVISO))
+            return
+        pedidos = fila_do_dia.buscar_comunidade(cfg)
+        if pedidos is None:
+            self.fila.put(("log", "Comunidade: o servidor não liberou o envio (COMUNIDADE_ATIVA desligada).", AVISO))
+            return
+        if not pedidos:
+            self.fila.put(("log", "Comunidade: nenhum pedido novo para postar.", SUAVE))
+            return
+        com = cfg["comunidade"]
+        self.zap.abrir()
+        enviados = erros = 0
+        pausas = []
+        for posicao, pedido in enumerate(pedidos, start=1):
+            if self.parar.is_set():
+                raise Cancelado()
+            self.fila.put(("log", f"Comunidade: pedido {pedido['id_pedido']} ({posicao} de {len(pedidos)})", SUAVE))
+            try:
+                status = self.zap.enviar_no_grupo(com["nome"], com["link"], pedido["mensagem"])
+            except Cancelado:
+                raise
+            except Exception as erro:
+                status = "erro"
+                self.fila.put(("log", f"Comunidade: não consegui postar o pedido {pedido['id_pedido']}: "
+                                      f"{str(erro).splitlines()[0] if str(erro) else type(erro).__name__}", PERIGO))
+                self.zap.salvar_diagnostico()
+            try:
+                fila_do_dia.devolver_comunidade(cfg, pedido["id_pedido"], status)
+            except Exception as erro:
+                self.fila.put(("log", f"O dashboard não foi avisado do pedido {pedido['id_pedido']}: {erro}", AVISO))
+            if status == "enviado":
+                enviados, erros = enviados + 1, 0
+            elif status == "erro":
+                erros += 1
+            if erros >= 2:
+                raise RuntimeError("Comunidade: parei após 2 erros seguidos.")
+            if posicao < len(pedidos):
+                pausa = dados.proxima_pausa(pausas)
+                pausas.append(pausa)
+                if self.parar.wait(pausa):
+                    raise Cancelado()
+        self.fila.put(("log", f"Comunidade: {enviados} de {len(pedidos)} pedido(s) postado(s).",
+                       SUCESSO if enviados == len(pedidos) else AVISO))
 
     def _disparar(self, lote, teste, publico, texto, video):
         self.zap.abrir()
@@ -1114,8 +1255,11 @@ class App(ctk.CTk):
             elif item[0] == "fim":
                 self._travar(False)
                 self._escrever("Pronto. Já pode enviar de novo.", SUAVE)
-                if self.automatico:
+                if self.automatico and not self.comunidade_feita:
                     self._fechar_execucao()
+                    if not self._comunidade_depois():
+                        self.after(10000, self._sair)
+                elif self.automatico:
                     self.after(10000, self._sair)
         self.after(150, self._ler_fila)
 

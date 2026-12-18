@@ -16,6 +16,7 @@ from dados import pasta_de_sessao, pasta_do_programa
 
 SELETORES = {
     "logado": ["#pane-side", "#side [contenteditable='true']", "[data-icon='new-chat-outline']"],
+    "busca": ["#side [contenteditable='true'][role='textbox']", "#side div[contenteditable='true']", "[data-tab='3']"],
     "campo_mensagem": ["#main footer div[contenteditable='true']", "footer [contenteditable='true'][role='textbox']"],
     "botao_enviar": [  # mensagem só de texto
         "#main footer button[aria-label='Enviar']", "#main footer [role='button'][aria-label='Enviar']",
@@ -115,6 +116,22 @@ return [...document.querySelectorAll("#main [data-testid^='conv-msg-']")].slice(
 """
 
 
+# Resultado da busca com o nome exato do grupo (ignora maiúsculas e espaços nas pontas).
+_JS_ACHAR_GRUPO = """
+const alvo = arguments[0].trim().toLowerCase();
+const achado = [...document.querySelectorAll("#pane-side span[title]")]
+  .find(e => (e.getAttribute('title') || '').trim().toLowerCase() === alvo);
+if (!achado) return false;
+(achado.closest("[role='listitem'],[role='row'],[role='button'],[tabindex]") || achado).click();
+return true;
+"""
+
+_JS_TITULO_DA_CONVERSA = """
+const t = document.querySelector("#main header span[title]");
+return t ? t.getAttribute('title') : null;
+"""
+
+
 class NumeroInvalido(Exception):
     pass
 
@@ -201,6 +218,34 @@ class WhatsApp:
             ainda_aberto = self._achar(botao)
             if ainda_aberto:  # o primeiro clique não pegou
                 ainda_aberto.click()
+        self.avisar("Conferindo se a mensagem saiu...")
+        return self._confirmar(antes)
+
+    def abrir_grupo(self, nome: str, link: str = "") -> str:
+        """Abre o grupo (ou o grupo de avisos da comunidade) pelo nome, na busca do WhatsApp. Não envia nada."""
+        self.navegador.get("https://web.whatsapp.com/")
+        self._esperar(lambda: self._achar("logado"), 60, "O WhatsApp Web não carregou.")
+        busca = self._esperar(lambda: self._achar("busca"), 20, "Não achei a caixa de busca do WhatsApp.")
+        busca.click()
+        busca.send_keys(nome)
+        self.avisar(f'Procurando "{nome}"...')
+        self._esperar(lambda: self.navegador.execute_script(_JS_ACHAR_GRUPO, nome), 20,
+                      f'Não achei "{nome}" na busca. Confira o nome da comunidade e se o número participa dela.')
+        titulo = self._esperar(lambda: self.navegador.execute_script(_JS_TITULO_DA_CONVERSA), 15,
+                               f'Achei "{nome}", mas a conversa não abriu (pode ter aberto só a página da comunidade).')
+        return titulo
+
+    def enviar_no_grupo(self, nome: str, link: str, mensagem: str) -> str:
+        """Posta a mensagem no grupo. Devolve 'enviado' ou 'não confirmado'; erros viram exceção."""
+        self.abrir_grupo(nome, link)
+        campo = self._esperar(lambda: self._achar("campo_mensagem"), 30,
+                              "O grupo abriu, mas não há campo para escrever. Só administradores podem postar ali?")
+        time.sleep(2)
+        antes = self._ultima_enviada()
+        self._colar(campo, mensagem)
+        time.sleep(1)
+        botao = self._esperar(lambda: self._achar("botao_enviar"), 30, "Não achei o botão de enviar.")
+        self._clicar(botao)
         self.avisar("Conferindo se a mensagem saiu...")
         return self._confirmar(antes)
 
