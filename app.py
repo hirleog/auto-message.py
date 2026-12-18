@@ -336,6 +336,10 @@ class App(ctk.CTk):
         self._botao(linha, "Agendar", self._agendar, width=90, height=34).pack(side="left")
         self.botao_cancelar = self._botao(linha, "Cancelar", self._cancelar_agendamento, width=90, height=34,
                                           text_color=PERIGO)
+        self._botao(linha, "+ Horário", self._adicionar_horario, width=90, height=34).pack(side="left", padx=(8, 0))
+        self.linha_extras = ctk.CTkFrame(cartao, fg_color="transparent")
+        self.linha_extras.pack(fill="x", padx=18)
+        self.extras = []  # (quadro, campo) dos horários além do primeiro
         self.info_agenda = ctk.CTkLabel(cartao, text="", font=self.fonte(12), anchor="w", justify="left",
                                         wraplength=480)
         self.info_agenda.pack(fill="x", padx=18)
@@ -699,19 +703,50 @@ class App(ctk.CTk):
                     self.tabela.set(str(i), "envio", self.resultados[i])
                     self.tabela.see(str(i))
 
+    def _adicionar_horario(self, texto: str = ""):
+        """Mais um horário do dia. Só vale depois de clicar em Agendar."""
+        if len(self.extras) >= 11:
+            return
+        quadro = ctk.CTkFrame(self.linha_extras, fg_color="transparent")
+        quadro.pack(side="left", padx=(0, 6), pady=(0, 4))
+        campo = ctk.CTkEntry(quadro, width=62, height=30, corner_radius=10, border_color=BORDA)
+        campo.insert(0, texto)
+        campo.pack(side="left")
+        item = (quadro, campo)
+        ctk.CTkButton(quadro, text="✕", width=26, height=30, fg_color="transparent", hover_color=BORDA,
+                      text_color=PERIGO, command=lambda: self._tirar_horario(item)).pack(side="left")
+        self.extras.append(item)
+        if not texto:
+            campo.focus_set()
+
+    def _tirar_horario(self, item):
+        item[0].destroy()
+        self.extras.remove(item)
+
+    def _horarios_digitados(self) -> list:
+        return [self.horario.get().strip()] + [c.get().strip() for _, c in self.extras if c.get().strip()]
+
     def _mostrar_agendamento(self):
-        hora = fila_do_dia.horario_agendado()
-        if hora:
+        horas = fila_do_dia.horarios_agendados()
+        if horas:
             self.horario.delete(0, "end")
-            self.horario.insert(0, hora)
+            self.horario.insert(0, horas[0])
+            for quadro, _ in self.extras:
+                quadro.destroy()
+            self.extras = []
+            for h in horas[1:]:
+                self._adicionar_horario(h)
             try:
                 motivos = fila_do_dia.configuracao()["motivos"]
             except RuntimeError:
                 motivos = None
             quais = "todos os motivos" if motivos is None else ", ".join(
                 fila_do_dia.MOTIVOS.get(m, m) for m in motivos)
-            self.info_agenda.configure(text=f"✔ Agendado para as {hora}, enviando {quais}. Deixe o computador ligado "
-                                            "e este programa fechado nesse horário.", text_color=SUCESSO)
+            quando = " e ".join([", ".join(horas[:-1]), horas[-1]]) if len(horas) > 1 else horas[0]
+            self.info_agenda.configure(text=f"✔ Agendado para as {quando}, enviando {quais}. Cada horário envia até o "
+                                            "máximo configurado; quem já recebeu o aviso não recebe de novo. Deixe o "
+                                            "computador ligado e este programa fechado nesses horários.",
+                                       text_color=SUCESSO)
             self.botao_cancelar.pack(side="left", padx=8)
         else:
             self.info_agenda.configure(text="Ainda não agendado: a fila só é enviada quando você clicar no botão.",
@@ -734,7 +769,7 @@ class App(ctk.CTk):
             self._escrever(f"O painel não recebeu o resultado deste disparo: {erro}", AVISO)
 
     def _historico(self) -> list:
-        return fila_do_dia.historico_das_execucoes(datetime.now(), fila_do_dia.horario_agendado())
+        return fila_do_dia.historico_das_execucoes(datetime.now(), fila_do_dia.horarios_agendados())
 
     def _mostrar_ultimo(self):
         """Resumo do envio automático mais recente. Atualiza a cada minuto, sem travar a tela."""
@@ -871,13 +906,14 @@ class App(ctk.CTk):
             return
         try:
             fila_do_dia.salvar_motivos(motivos)
-            fila_do_dia.agendar(self.horario.get().strip())
+            fila_do_dia.agendar_varios(self._horarios_digitados())
         except Exception as erro:
             messagebox.showerror("Não agendou", str(erro))
             return
         self._mostrar_agendamento()
         self._avisar_dashboard()
-        self._escrever(f"Agendado: todo dia às {self.horario.get().strip()} o robô busca a fila e envia.", SUCESSO)
+        self._escrever(f"Agendado: todo dia às {', '.join(fila_do_dia.horarios_agendados())} o robô busca a fila e envia.",
+                       SUCESSO)
 
     def _cancelar_agendamento(self):
         try:
@@ -1303,6 +1339,8 @@ def autoteste():
 def main():
     if "--autoteste" in sys.argv:
         return autoteste()
+    if fila_do_dia.ja_tem_outro_aberto() and "--fila-do-dia" in sys.argv:
+        return  # um envio ainda está em andamento: este horário fica para o próximo, sem brigar pelo Chrome
     try:
         App(automatico="--fila-do-dia" in sys.argv).mainloop()
     except ValueError as erro:

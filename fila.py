@@ -182,30 +182,77 @@ def _schtasks(*argumentos):
         raise RuntimeError((resultado.stderr or resultado.stdout).strip() or "O Windows recusou o agendamento.")
 
 
-def agendar(horario: str):
-    """Cria a tarefa diária do Windows que abre este programa em modo automático."""
+def _validar_horario(horario: str) -> str:
     try:
         datetime.strptime(horario, "%H:%M")
     except ValueError:
-        raise RuntimeError("Use o horário no formato 09:00.")
-    if not 8 <= int(horario[:-3]) < 20:
-        raise RuntimeError("Escolha um horário entre 08:00 e 19:59.")
+        raise RuntimeError(f'Horário "{horario}" inválido. Use o formato 09:00.')
+    horario = horario.zfill(5)
+    if not 8 <= int(horario[:2]) < 20:
+        raise RuntimeError(f"Escolha horários entre 08:00 e 19:59 ({horario} está fora).")
+    return horario
+
+
+def _nome_da_tarefa(posicao: int, horario: str) -> str:
+    """O primeiro horário mantém o nome antigo da tarefa; os demais levam o horário no nome."""
+    return TAREFA if posicao == 0 else f"{TAREFA}-{horario.replace(':', '')}"
+
+
+def _tarefas_existentes() -> list:
+    """Nomes das tarefas do robô no Windows (a principal e as dos horários extras)."""
+    resultado = subprocess.run(["schtasks", "/Query", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                               errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    nomes = []
+    for linha in (resultado.stdout or "").splitlines():
+        nome = linha.split('","')[0].strip('"').lstrip("\\")
+        if (nome == TAREFA or re.fullmatch(re.escape(TAREFA) + r"-\d{4}", nome)) and nome not in nomes:
+            nomes.append(nome)
+    return nomes
+
+
+def agendar_varios(horarios: list):
+    """Cria uma tarefa diária do Windows por horário (todas abrem este programa em modo automático).
+    O que não estiver na lista é removido: a lista passada é a agenda inteira."""
+    horarios = sorted({_validar_horario(h.strip()) for h in horarios if h and h.strip()})
+    if not horarios:
+        raise RuntimeError("Informe ao menos um horário.")
+    if len(horarios) > 12:
+        raise RuntimeError("No máximo 12 horários por dia.")
     if not getattr(sys, "frozen", False):
         raise RuntimeError("O agendamento só funciona no TuduDisparador.exe.")
-    if not horario_agendado():  # o histórico só cobra dias a partir do primeiro agendamento
+    if not horarios_agendados():  # o histórico só cobra dias a partir do primeiro agendamento
         cfg = configuracao()
         cfg["agendado_desde"] = f"{datetime.now():%Y-%m-%d}"
         arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
-    _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", TAREFA, "/ST", horario.zfill(5),
-              "/TR", f'"{sys.executable}" --fila-do-dia')
+    novos = {_nome_da_tarefa(i, h): h for i, h in enumerate(horarios)}
+    for nome in _tarefas_existentes():
+        if nome not in novos:
+            _schtasks("/Delete", "/F", "/TN", nome)
+    for nome, horario in novos.items():
+        _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", nome, "/ST", horario,
+                  "/TR", f'"{sys.executable}" --fila-do-dia')
 
 
-def horario_agendado() -> str:
-    """Horário da tarefa diária do Windows, ou vazio se não houver."""
-    resultado = subprocess.run(["schtasks", "/Query", "/TN", TAREFA, "/XML"], capture_output=True, text=True,
+def agendar(horario: str):
+    """Um horário só (atalho de agendar_varios)."""
+    agendar_varios([horario])
+
+
+def _horario_da_tarefa(nome: str) -> str:
+    resultado = subprocess.run(["schtasks", "/Query", "/TN", nome, "/XML"], capture_output=True, text=True,
                                errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     achou = re.search(r"<StartBoundary>[^T]+T(\d\d:\d\d)", resultado.stdout or "")
     return achou.group(1) if resultado.returncode == 0 and achou else ""
+
+
+def horarios_agendados() -> list:
+    """Todos os horários diários agendados no Windows, em ordem."""
+    return sorted(h for h in (_horario_da_tarefa(n) for n in _tarefas_existentes()) if h)
+
+
+def horario_agendado() -> str:
+    """O primeiro horário agendado, ou vazio se não houver."""
+    return (horarios_agendados() or [""])[0]
 
 
 # ------------------------------------------------------------ histórico dos envios automáticos
@@ -253,8 +300,10 @@ def finalizar_execucao(identificador, resultado: str, enviados=0, conferir=0, fa
     _gravar_execucoes(lista)
 
 
-def historico_das_execucoes(agora: datetime, horario: str, dias: int = 21) -> list:
-    """Uma linha por dia (mais recente primeiro). Dia agendado sem nenhuma execução vira 'Não rodou'."""
+def historico_das_execucoes(agora: datetime, horario, dias: int = 21) -> list:
+    """Uma linha por execução (mais recente primeiro). Horário agendado sem execução vira 'Não rodou'.
+    `horario` pode ser um horário ou uma lista deles: cada horário do dia é cobrado separadamente."""
+    horarios = sorted([horario] if isinstance(horario, str) and horario else (horario or []))
     lista = _ler_execucoes()
     por_dia = {}
     for e in lista:
@@ -274,16 +323,20 @@ def historico_das_execucoes(agora: datetime, horario: str, dias: int = 21) -> li
                                                  (agora - datetime.fromisoformat(e["id"])).total_seconds() > 4 * 3600):
                 resultado = "interrompido"
             linhas.append({**e, "resultado": resultado})
-        if rodadas or chave < desde or dia.weekday() == 6 or not horario:
+        if chave < desde or dia.weekday() == 6:
             continue
-        previsto = datetime.combine(dia, datetime.strptime(horario, "%H:%M").time())
-        if agora < previsto + timedelta(minutes=10):
-            if agora < previsto:
-                linhas.append({"dia": chave, "hora": horario, "resultado": "aguardando", "enviados": 0, "conferir": 0,
-                               "falhas": 0, "detalhe": ""})
-            continue
-        linhas.append({"dia": chave, "hora": horario, "resultado": "nao_rodou", "enviados": 0, "conferir": 0,
-                       "falhas": 0, "detalhe": "O Windows não abriu o programa neste dia."})
+        for i, h in enumerate(horarios):
+            proximo = horarios[i + 1] if i + 1 < len(horarios) else "99:99"
+            if any((i == 0 or h <= e["hora"]) and e["hora"] < proximo for e in rodadas):
+                continue  # algo rodou a partir deste horário (e antes do seguinte)
+            previsto = datetime.combine(dia, datetime.strptime(h, "%H:%M").time())
+            if agora < previsto + timedelta(minutes=10):
+                if agora < previsto:
+                    linhas.append({"dia": chave, "hora": h, "resultado": "aguardando", "enviados": 0, "conferir": 0,
+                                   "falhas": 0, "detalhe": ""})
+                continue
+            linhas.append({"dia": chave, "hora": h, "resultado": "nao_rodou", "enviados": 0, "conferir": 0,
+                           "falhas": 0, "detalhe": "O Windows não abriu o programa neste horário."})
     return linhas
 
 
@@ -301,7 +354,7 @@ def avisar_execucao(identificador: str) -> None:
 def sincronizar_com_o_dashboard() -> None:
     """Horário agendado e execuções recentes, para o painel mostrar o histórico e avisar o dia que não rodou."""
     cfg = configuracao()
-    horario = horario_agendado()
+    horario = horario_agendado()  # o painel guarda só o primeiro horário
     if horario and not cfg.get("agendado_desde"):
         cfg["agendado_desde"] = f"{datetime.now():%Y-%m-%d}"
         arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -312,4 +365,21 @@ def sincronizar_com_o_dashboard() -> None:
 
 
 def cancelar_agendamento():
-    _schtasks("/Delete", "/F", "/TN", TAREFA)
+    """Remove a tarefa principal e as dos horários extras."""
+    for nome in _tarefas_existentes() or [TAREFA]:
+        _schtasks("/Delete", "/F", "/TN", nome)
+
+
+# ---------------------------------------------------------------- uma execução por vez
+
+_trava = None
+
+
+def ja_tem_outro_aberto() -> bool:
+    """True se outro TuduDisparador já está aberto. Dois envios ao mesmo tempo brigariam pelo mesmo Chrome."""
+    global _trava
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    _trava = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\TuduDisparadorUnico")
+    return ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS

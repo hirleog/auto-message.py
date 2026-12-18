@@ -73,6 +73,35 @@ class Testes(unittest.TestCase):
             vazio = fila.historico_das_execucoes(agora, "09:15", dias=1)
             self.assertEqual(len(vazio), 1)
 
+    def test_historico_com_varios_horarios(self):
+        import json
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as pasta:
+            fila.pasta_do_programa = dados.pasta_do_programa = lambda: Path(pasta)
+            (Path(pasta) / "robo.json").write_text('{"agendado_desde": "2000-01-01"}')
+            agora = datetime(2026, 12, 16, 12, 0)  # quarta-feira, meio-dia
+            (Path(pasta) / "registros").mkdir()
+            (Path(pasta) / "registros" / "execucoes.json").write_text(json.dumps([
+                {"id": "2026-12-16T08:00:01", "dia": "2026-12-16", "hora": "08:00", "resultado": "ok",
+                 "enviados": 5, "conferir": 0, "falhas": 0, "detalhe": ""},
+                {"id": "2026-12-16T10:00:01", "dia": "2026-12-16", "hora": "10:00", "resultado": "nada",
+                 "enviados": 0, "conferir": 0, "falhas": 0, "detalhe": ""}]))
+            hoje = fila.historico_das_execucoes(agora, ["08:00", "09:00", "10:00", "15:00"], dias=1)
+            resultados = sorted((l["hora"], l["resultado"]) for l in hoje)
+            # o 09:00 não tem execução (a das 08:00 é anterior): "não rodou"; o 15:00 ainda não chegou
+            self.assertEqual(resultados, [("08:00", "ok"), ("09:00", "nao_rodou"), ("10:00", "nada"),
+                                          ("15:00", "aguardando")])
+            falhou = fila.historico_das_execucoes(agora, ["08:00", "11:00"], dias=1)
+            self.assertIn(("11:00", "nao_rodou"), [(l["hora"], l["resultado"]) for l in falhou])
+
+    def test_horario_fora_da_faixa_e_nome_das_tarefas(self):
+        self.assertEqual(fila._validar_horario("9:30"), "09:30")
+        for ruim in ("07:59", "20:00", "abc"):
+            with self.assertRaises(RuntimeError):
+                fila._validar_horario(ruim)
+        self.assertEqual(fila._nome_da_tarefa(0, "09:00"), fila.TAREFA)
+        self.assertEqual(fila._nome_da_tarefa(2, "10:30"), fila.TAREFA + "-1030")
+
     def test_comunidade_config_e_servidor(self):
         import json, threading
         from http.server import BaseHTTPRequestHandler, HTTPServer
