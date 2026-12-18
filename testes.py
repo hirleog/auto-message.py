@@ -58,6 +58,21 @@ class Testes(unittest.TestCase):
         self.assertEqual(fila.com_anexo(contato, {}), contato)
         self.assertEqual(fila.com_anexo(contato, {"tutorial_cliente": "anexo-x.pdf"}).anexo, "anexo-x.pdf")
 
+    def test_historico_das_execucoes(self):
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as pasta:
+            fila.pasta_do_programa = dados.pasta_do_programa = lambda: Path(pasta)
+            (Path(pasta) / "robo.json").write_text('{"agendado_desde": "2026-12-16"}')
+            i = fila.iniciar_execucao()
+            fila.finalizar_execucao(i, "ok", 5)
+            agora = datetime.now().replace(hour=22, minute=0)  # horário já passou
+            hoje = fila.historico_das_execucoes(agora, "09:15")[0]
+            self.assertEqual((hoje["resultado"], hoje["enviados"]), ("ok", 5))
+            sem = fila.historico_das_execucoes(agora.replace(day=agora.day) , "09:15")
+            self.assertTrue(all(l["resultado"] != "aguardando" for l in sem))
+            vazio = fila.historico_das_execucoes(agora, "09:15", dias=1)
+            self.assertEqual(len(vazio), 1)
+
     def test_horario(self):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 9, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 20, 0)))

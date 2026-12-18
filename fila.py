@@ -8,7 +8,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
 import dados
@@ -165,6 +165,10 @@ def agendar(horario: str):
         raise RuntimeError("Escolha um horário entre 08:00 e 19:59.")
     if not getattr(sys, "frozen", False):
         raise RuntimeError("O agendamento só funciona no TuduDisparador.exe.")
+    if not horario_agendado():  # o histórico só cobra dias a partir do primeiro agendamento
+        cfg = configuracao()
+        cfg["agendado_desde"] = f"{datetime.now():%Y-%m-%d}"
+        arquivo_de_configuracao().write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
     _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", TAREFA, "/ST", horario.zfill(5),
               "/TR", f'"{sys.executable}" --fila-do-dia')
 
@@ -175,6 +179,85 @@ def horario_agendado() -> str:
                                errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     achou = re.search(r"<StartBoundary>[^T]+T(\d\d:\d\d)", resultado.stdout or "")
     return achou.group(1) if resultado.returncode == 0 and achou else ""
+
+
+# ------------------------------------------------------------ histórico dos envios automáticos
+
+RESULTADOS_DA_EXECUCAO = {
+    "ok": "✔ Enviou tudo", "parcial": "⚠ Enviou parte", "falhou": "✖ Falhou", "nada": "✔ Nada a enviar",
+    "fora_do_horario": "⚠ Fora do horário", "erro": "✖ Erro", "em_andamento": "… Em andamento",
+    "interrompido": "✖ Interrompido", "nao_rodou": "✖ Não rodou", "aguardando": "⏳ Aguardando",
+}
+RESULTADOS_BONS = {"ok", "nada"}
+
+
+def _arquivo_de_execucoes() -> Path:
+    return pasta_do_programa() / "registros" / "execucoes.json"
+
+
+def _ler_execucoes() -> list:
+    try:
+        return json.loads(_arquivo_de_execucoes().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _gravar_execucoes(lista: list) -> None:
+    arquivo = _arquivo_de_execucoes()
+    arquivo.parent.mkdir(exist_ok=True)
+    arquivo.write_text(json.dumps(lista[-400:], ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def iniciar_execucao() -> str:
+    """Anota que o envio automático começou: se o programa morrer no meio, o histórico mostra 'Interrompido'."""
+    agora = datetime.now()
+    lista = _ler_execucoes()
+    lista.append({"id": agora.isoformat(timespec="seconds"), "dia": f"{agora:%Y-%m-%d}", "hora": f"{agora:%H:%M}",
+                  "resultado": "em_andamento", "enviados": 0, "conferir": 0, "falhas": 0, "detalhe": ""})
+    _gravar_execucoes(lista)
+    return lista[-1]["id"]
+
+
+def finalizar_execucao(identificador, resultado: str, enviados=0, conferir=0, falhas=0, detalhe="") -> None:
+    lista = _ler_execucoes()
+    for e in lista:
+        if e["id"] == identificador:
+            e.update(resultado=resultado, enviados=enviados, conferir=conferir, falhas=falhas, detalhe=detalhe[:200])
+    _gravar_execucoes(lista)
+
+
+def historico_das_execucoes(agora: datetime, horario: str, dias: int = 21) -> list:
+    """Uma linha por dia (mais recente primeiro). Dia agendado sem nenhuma execução vira 'Não rodou'."""
+    lista = _ler_execucoes()
+    por_dia = {}
+    for e in lista:
+        por_dia.setdefault(e["dia"], []).append(e)
+    try:
+        desde = configuracao().get("agendado_desde") or min(por_dia, default=f"{agora:%Y-%m-%d}")
+    except RuntimeError:
+        desde = min(por_dia, default=f"{agora:%Y-%m-%d}")
+    linhas = []
+    for atras in range(dias):
+        dia = agora.date() - timedelta(days=atras)
+        chave = f"{dia:%Y-%m-%d}"
+        rodadas = por_dia.get(chave, [])
+        for e in sorted(rodadas, key=lambda x: x["id"], reverse=True):
+            resultado = e["resultado"]
+            if resultado == "em_andamento" and (chave != f"{agora:%Y-%m-%d}" or
+                                                 (agora - datetime.fromisoformat(e["id"])).total_seconds() > 4 * 3600):
+                resultado = "interrompido"
+            linhas.append({**e, "resultado": resultado})
+        if rodadas or chave < desde or dia.weekday() == 6 or not horario:
+            continue
+        previsto = datetime.combine(dia, datetime.strptime(horario, "%H:%M").time())
+        if agora < previsto + timedelta(minutes=10):
+            if agora < previsto:
+                linhas.append({"dia": chave, "hora": horario, "resultado": "aguardando", "enviados": 0, "conferir": 0,
+                               "falhas": 0, "detalhe": ""})
+            continue
+        linhas.append({"dia": chave, "hora": horario, "resultado": "nao_rodou", "enviados": 0, "conferir": 0,
+                       "falhas": 0, "detalhe": "O Windows não abriu o programa neste dia."})
+    return linhas
 
 
 def cancelar_agendamento():

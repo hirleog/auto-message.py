@@ -71,6 +71,10 @@ class App(ctk.CTk):
             self.anexos = dict(fila_do_dia.configuracao().get("anexos") or {})
         except RuntimeError:
             self.anexos = {}  # o erro do robo.json aparece ao lado da chave
+        self.execucao = None  # id da execução automática no histórico
+        self.contagem = {"enviado": 0, "conferir": 0, "falhou": 0}
+        self.lote_automatico = 0
+        self.ultimo_problema = ""
         self.desmarcados = set()  # posições da fila que o usuário desmarcou
         self.resultados = {}  # posição da fila -> o que aconteceu no envio
         self.buscando = False
@@ -94,6 +98,7 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._sair)
         self.after(150, self._ler_fila)
         self._mostrar_chave()
+        self._mostrar_ultimo()
         if automatico:
             self.after(1500, self._rodar_automatico)
         elif fila_do_dia.estado_da_chave() == "salva":
@@ -331,12 +336,17 @@ class App(ctk.CTk):
         self.info_agenda = ctk.CTkLabel(cartao, text="", font=self.fonte(12), anchor="w", justify="left",
                                         wraplength=480)
         self.info_agenda.pack(fill="x", padx=18)
+        self.info_ultimo = ctk.CTkLabel(cartao, text="", font=self.fonte(12, titulo=True), anchor="w", justify="left",
+                                        wraplength=480)
+        self.info_ultimo.pack(fill="x", padx=18, pady=(4, 0))
         linha = ctk.CTkFrame(cartao, fg_color="transparent")
         linha.pack(fill="x", padx=18, pady=(8, 14))
         self.info_chave = ctk.CTkLabel(linha, text="", font=self.fonte(12, titulo=True))
         self.info_chave.pack(side="left")
         self.botao_acesso = self._botao(linha, "Configurar acesso", self._configurar_acesso, height=30)
         self.botao_acesso.pack(side="right")
+        self._botao(linha, "Histórico dos disparos", self._abrir_historico, height=30, width=170).pack(
+            side="right", padx=(0, 8))
 
     def _montar_filtros(self, pai):
         """Quais motivos entram no envio. Valem para o botão e, ao agendar, para o envio automático."""
@@ -695,6 +705,59 @@ class App(ctk.CTk):
                                        text_color=SUAVE)
             self.botao_cancelar.pack_forget()
 
+    def _historico(self) -> list:
+        return fila_do_dia.historico_das_execucoes(datetime.now(), fila_do_dia.horario_agendado())
+
+    def _mostrar_ultimo(self):
+        """Resumo do envio automático mais recente. Atualiza a cada minuto, sem travar a tela."""
+        if not self.automatico:
+            linhas = self._historico()
+            if linhas:
+                u = linhas[0]
+                hoje = f"{datetime.now():%Y-%m-%d}"
+                quando = "Hoje" if u["dia"] == hoje else datetime.strptime(u["dia"], "%Y-%m-%d").strftime("%d/%m")
+                resultado = u["resultado"]
+                numeros = (f": {u['enviados']} enviado(s), {u['conferir']} a conferir, {u['falhas']} falha(s)"
+                           if resultado in ("ok", "parcial", "falhou") else "")
+                aviso = " Envie a fila pelo botão." if resultado in ("nao_rodou", "falhou", "interrompido", "erro") else ""
+                cor = SUCESSO if resultado in fila_do_dia.RESULTADOS_BONS else (
+                    SUAVE if resultado == "aguardando" else PERIGO if resultado != "parcial" else AVISO)
+                self.info_ultimo.configure(
+                    text=f"Último envio automático ({quando} {u['hora']}): "
+                         f"{fila_do_dia.RESULTADOS_DA_EXECUCAO[resultado]}{numeros}.{aviso}", text_color=cor)
+            else:
+                self.info_ultimo.configure(text="Nenhum envio automático ainda.", text_color=SUAVE)
+            self.after(60000, self._mostrar_ultimo)
+
+    def _abrir_historico(self):
+        janela = ctk.CTkToplevel(self)
+        janela.title("Histórico dos disparos automáticos")
+        janela.geometry("860x440")
+        janela.configure(fg_color=FUNDO)
+        janela.after(200, janela.lift)
+        ctk.CTkLabel(janela, text="Um dia sem linha verde é um dia para enviar a fila pelo botão.",
+                     font=self.fonte(13), text_color=SUAVE).pack(anchor="w", padx=18, pady=(14, 6))
+        tabela = ttk.Treeview(janela, columns=("dia", "hora", "resultado", "enviados", "conferir", "falhas", "detalhe"),
+                              show="headings", style="Fila.Treeview")
+        for coluna, titulo, largura in (("dia", "Dia", 90), ("hora", "Hora", 55), ("resultado", "Resultado", 140),
+                                        ("enviados", "Enviados", 70), ("conferir", "A conferir", 75),
+                                        ("falhas", "Falhas", 60), ("detalhe", "Detalhe", 340)):
+            tabela.heading(coluna, text=titulo, anchor="w")
+            tabela.column(coluna, width=largura, anchor="w", stretch=coluna == "detalhe")
+        tabela.tag_configure("ruim", foreground=PERIGO)
+        tabela.tag_configure("bom", foreground=SUCESSO)
+        tabela.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+        linhas = self._historico()
+        for e in linhas:
+            dia = datetime.strptime(e["dia"], "%Y-%m-%d").strftime("%d/%m/%Y")
+            ruim = e["resultado"] in ("nao_rodou", "falhou", "interrompido", "erro")
+            tabela.insert("", "end", values=(dia, e["hora"], fila_do_dia.RESULTADOS_DA_EXECUCAO[e["resultado"]],
+                                             e["enviados"], e["conferir"], e["falhas"], e["detalhe"]),
+                          tags=("ruim" if ruim else "bom" if e["resultado"] in fila_do_dia.RESULTADOS_BONS | {"ok"} else ""))
+        if not linhas:
+            ctk.CTkLabel(janela, text="Ainda não há envios automáticos.", text_color=SUAVE).place(relx=0.5, rely=0.5,
+                                                                                               anchor="center")
+
     def _mostrar_chave(self):
         """Reconfere a cada 2 s, para o aviso mudar assim que o robo.json for salvo no Bloco de Notas."""
         texto, cor, botao = {
@@ -742,10 +805,12 @@ class App(ctk.CTk):
     def _rodar_automatico(self):
         """Sem ninguém na frente: nada de janelas de pergunta; tudo vai para o log do dia."""
         self._escrever(f"Execução automática de {datetime.now():%d/%m/%Y %H:%M}.")
-        lote = []
+        self.execucao = fila_do_dia.iniciar_execucao()
+        lote, motivo = [], ("nada", "")
         try:
             if not fila_do_dia.dentro_do_horario():
                 self._escrever("Fora do horário de envio (segunda a sábado, 8h às 20h). Nada enviado.", AVISO)
+                motivo = ("fora_do_horario", "Segunda a sábado, 8h às 20h.")
             else:
                 cfg = fila_do_dia.configuracao()
                 self._aplicar_fila(*fila_do_dia.buscar(cfg))
@@ -756,10 +821,25 @@ class App(ctk.CTk):
                     self._escrever("Ninguém novo para chamar hoje.", SUCESSO)
         except Exception as erro:
             self._escrever(str(erro), PERIGO)
+            motivo = ("erro", str(erro))
         if lote:
+            self.lote_automatico = len(lote)
             self._iniciar(lote, teste=False, texto="", video=None)
         else:
+            fila_do_dia.finalizar_execucao(self.execucao, *motivo[:1], detalhe=motivo[1])
             self.after(5000, self._sair)
+
+    def _fechar_execucao(self):
+        """Resultado do envio automático para o histórico, depois que o último contato foi tratado."""
+        c, total = self.contagem, self.lote_automatico
+        if c["enviado"] == total and total:
+            resultado = "ok"
+        elif c["enviado"] + c["conferir"]:
+            resultado = "parcial"
+        else:
+            resultado = "falhou"
+        detalhe = "" if resultado == "ok" else self.ultimo_problema
+        fila_do_dia.finalizar_execucao(self.execucao, resultado, c["enviado"], c["conferir"], c["falhou"], detalhe)
 
     # ============================================================ envio
 
@@ -976,6 +1056,8 @@ class App(ctk.CTk):
         self.botao_enviar.configure(text=self._texto_do_botao())
 
     def _escrever(self, texto, cor=SUAVE):
+        if cor == PERIGO:
+            self.ultimo_problema = texto.splitlines()[0] if texto else ""
         self.log.configure(state="normal")
         self.log.insert("end", texto + "\n", cor)
         if self.automatico:
@@ -993,6 +1075,7 @@ class App(ctk.CTk):
                 self._escrever(item[1], item[2])
             elif item[0] == "resultado":
                 self._marcar_resultado(*item[1:])
+                self.contagem[{"enviado": "enviado", "não confirmado": "conferir"}.get(item[3], "falhou")] += 1
             elif item[0] == "fila_ok":
                 self._fim_da_busca()
                 self._aplicar_fila(*item[1:])
@@ -1007,6 +1090,7 @@ class App(ctk.CTk):
                 self._travar(False)
                 self._escrever("Pronto. Já pode enviar de novo.", SUAVE)
                 if self.automatico:
+                    self._fechar_execucao()
                     self.after(10000, self._sair)
         self.after(150, self._ler_fila)
 
