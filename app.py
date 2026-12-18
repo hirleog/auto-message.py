@@ -358,8 +358,11 @@ class App(ctk.CTk):
         cartao.grid(row=1, column=0, sticky="ew", pady=(0, 10))
         atalhos = ctk.CTkFrame(cartao, fg_color="transparent")
         atalhos.pack(fill="x", padx=14, pady=(10, 4))
-        for texto, filtro in (("Todos", lambda s: True), ("Só clientes", lambda s: s in MOTIVOS_DE_CLIENTE),
-                              ("Só prestadores", lambda s: s not in MOTIVOS_DE_CLIENTE), ("Nenhum", lambda s: False)):
+        # Um botão só: com todos marcados desmarca todos; senão marca todos.
+        self.botao_todos = self._botao(atalhos, "Desmarcar todos", self._alternar_todos, width=130, height=28)
+        self.botao_todos.pack(side="left", padx=(0, 6))
+        for texto, filtro in (("Só clientes", lambda s: s in MOTIVOS_DE_CLIENTE),
+                              ("Só prestadores", lambda s: s not in MOTIVOS_DE_CLIENTE)):
             self._botao(atalhos, texto, lambda f=filtro: self._marcar_motivos(f), width=60, height=28).pack(
                 side="left", padx=(0, 6))
         grade = ctk.CTkFrame(cartao, fg_color="transparent")
@@ -385,6 +388,10 @@ class App(ctk.CTk):
         self.info_anexos = ctk.CTkLabel(linha, text="Opcional: imagem, vídeo ou PDF.", font=self.fonte(12),
                                         text_color=SUAVE, anchor="w", justify="left", wraplength=230)
         self.info_anexos.pack(side="left", padx=4)
+
+    def _alternar_todos(self):
+        todos = all(caixa.get() for caixa in self.filtros.values())
+        self._marcar_motivos(lambda s: not todos)
 
     def _marcar_motivos(self, filtro):
         for situacao, caixa in self.filtros.items():
@@ -456,6 +463,8 @@ class App(ctk.CTk):
         else:
             self._avisar_vazio("Ninguém com os motivos marcados." if self.contatos_fila else "Ninguém para chamar agora.")
         self.botao_enviar.configure(text=self._texto_do_botao())
+        self.botao_todos.configure(
+            text="Desmarcar todos" if all(c.get() for c in self.filtros.values()) else "Marcar todos")
         self._atualizar_previa()
 
     def _clicou_na_tabela(self, evento):
