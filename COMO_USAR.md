@@ -155,3 +155,13 @@ Para o número parecer um atendimento humano, o envio automático manda lotes pe
 - **Máximo por dia neste número** (padrão 60): soma o envio automático e o manual. Ao atingir, o automático para e avisa. No envio manual o programa pergunta antes de passar do máximo.
 - O robô para sozinho se, depois de 6 envios, metade deu problema (possível bloqueio do número).
 - Sem agenda por nível, o envio automático funciona como antes: um horário, todos os motivos marcados, até o "Máximo desta vez".
+
+## Trava contra repetição
+
+Quem já recebeu uma mensagem não recebe outra no mesmo dia. Depois disso, vale o intervalo do próximo motivo: 3 dias no geral, 7 para documentos, prestador sem proposta e cliente sem pedido, 30 para quem já contratou. Os tutoriais liberam no dia seguinte.
+
+- Na lista, a pessoa travada aparece com cadeado e o prazo, e não pode ser marcada.
+- Motivo sem ninguém liberado fica desabilitado, com o prazo para voltar. A escolha feita antes volta sozinha quando libera.
+- "Cliente sem pedido (1 · 1 🔒)" quer dizer 1 liberado e 1 aguardando.
+- O envio automático segue a mesma regra. No modo de teste não há trava.
+- A trava usa o histórico deste computador (pasta "registros"). Não apague essa pasta; ao trocar de computador, leve junto. O dashboard também tira da fila quem já foi chamado.

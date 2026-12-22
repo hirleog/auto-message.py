@@ -77,6 +77,9 @@ class App(ctk.CTk):
         self.comunidade_feita = False  # no envio automático, a comunidade vem depois da fila
         self.ultimo_problema = ""
         self.desmarcados = set()  # posições da fila que o usuário desmarcou
+        self.travados = {}  # posição da fila -> quando a pessoa volta a poder receber
+        self.motivos_travados = {}  # motivo travado -> se estava marcado antes da trava
+        self.fila_carregada = False
         self.resultados = {}  # posição da fila -> o que aconteceu no envio
         self.buscando = False
         self.aba = ABA_FILA
@@ -405,12 +408,18 @@ class App(ctk.CTk):
                                         text_color=SUAVE, anchor="w", justify="left", wraplength=230)
         self.info_anexos.pack(side="left", padx=4)
 
+    def _todos_marcados(self) -> bool:
+        return all(caixa.get() for s, caixa in self.filtros.items() if s not in self.motivos_travados)
+
     def _alternar_todos(self):
-        todos = all(caixa.get() for caixa in self.filtros.values())
+        todos = self._todos_marcados()
         self._marcar_motivos(lambda s: not todos)
 
     def _marcar_motivos(self, filtro):
         for situacao, caixa in self.filtros.items():
+            if situacao in self.motivos_travados:  # travado não se marca; só guarda a escolha para depois
+                self.motivos_travados[situacao] = bool(filtro(situacao))
+                continue
             caixa.select() if filtro(situacao) else caixa.deselect()
         self.desmarcados.clear()
         self._preencher_tabela()
@@ -443,36 +452,61 @@ class App(ctk.CTk):
         self._mostrar_anexos()
         self._atualizar_previa()
 
-    def _mostrar_anexos(self):
+    def _aplicar_travas(self):
+        """Motivo sem ninguém liberado fica desmarcado e desabilitado, com o prazo para voltar."""
+        if not self.fila_carregada:  # sem a fila não dá para saber quem está liberado
+            return
+        agora = datetime.now()
+        # No modo de teste (homologação) não há intervalo entre avisos.
+        recebidos = [] if self.fila_de_teste else self.historico.recebidos()
+        self.travados, resumo = fila_do_dia.bloqueios(self.contatos_fila, recebidos, agora)
         for situacao, caixa in self.filtros.items():
-            total = sum(1 for c in self.contatos_fila if c.situacao == situacao)
+            liberados, aguardando, proxima = resumo[situacao]
+            travar = aguardando > 0 and liberados == 0
+            nome = fila_do_dia.MOTIVOS[situacao]
             clipe = " 📎" if situacao in self.anexos else ""
-            caixa.configure(text=f"{fila_do_dia.MOTIVOS[situacao]} ({total}){clipe}")
+            if travar:
+                if situacao not in self.motivos_travados:
+                    self.motivos_travados[situacao] = bool(caixa.get())
+                caixa.deselect()
+                texto = f"{nome}{clipe}\n🔒 {fila_do_dia.prazo(proxima, agora)}"
+            else:
+                if self.motivos_travados.pop(situacao, False):
+                    caixa.select()
+                espera = f" · {aguardando} 🔒" if aguardando else ""
+                texto = f"{nome} ({liberados}{espera}){clipe}"
+            caixa.configure(text=texto, state="disabled" if travar or self.ocupado else "normal")
+
+    def _mostrar_anexos(self):
+        self._aplicar_travas()
         nomes = sorted({n.removeprefix("anexo-") for n in self.anexos.values()})
         self.info_anexos.configure(text=f"📎 {', '.join(nomes)}" if nomes else "Opcional: imagem, vídeo ou PDF.",
                                    text_color=SUCESSO if nomes else SUAVE)
 
     def _motivos_marcados(self):
-        """None quando todos estão marcados."""
-        marcados = [s for s, caixa in self.filtros.items() if caixa.get()]
+        """None quando todos estão marcados. Motivo travado conta pela escolha feita antes da trava."""
+        marcados = [s for s, caixa in self.filtros.items() if self.motivos_travados.get(s, caixa.get())]
         return None if len(marcados) == len(self.filtros) else marcados
 
     def _visiveis(self) -> list:
         return [i for i, c in enumerate(self.contatos_fila)
-                if c.situacao not in self.filtros or self.filtros[c.situacao].get()]
+                if c.situacao not in self.filtros
+                or self.motivos_travados.get(c.situacao, self.filtros[c.situacao].get())]
 
     def _marcados(self) -> list:
         return [fila_do_dia.com_anexo(self.contatos_fila[i], self.anexos)
-                for i in self._visiveis() if i not in self.desmarcados]
+                for i in self._visiveis() if i not in self.desmarcados and i not in self.travados]
 
     def _preencher_tabela(self):
         self.tabela.delete(*self.tabela.get_children())
+        agora = datetime.now()
         visiveis = self._visiveis()
         for i in visiveis:
             c = self.contatos_fila[i]
             self.tabela.insert("", "end", iid=str(i), values=(
-                "☐" if i in self.desmarcados else "☑", c.nome or "Sem nome", dados.formatar_para_tela(c.numero),
-                c.rotulo or c.situacao, self.resultados.get(i, "")))
+                "🔒" if i in self.travados else "☐" if i in self.desmarcados else "☑",
+                c.nome or "Sem nome", dados.formatar_para_tela(c.numero), c.rotulo or c.situacao,
+                self.resultados.get(i) or (fila_do_dia.prazo(self.travados[i], agora) if i in self.travados else "")))
         if visiveis:
             self.vazio.place_forget()
             self.tabela.selection_set(str(visiveis[0]))
@@ -480,7 +514,7 @@ class App(ctk.CTk):
             self._avisar_vazio("Ninguém com os motivos marcados." if self.contatos_fila else "Ninguém para chamar agora.")
         self.botao_enviar.configure(text=self._texto_do_botao())
         self.botao_todos.configure(
-            text="Desmarcar todos" if all(c.get() for c in self.filtros.values()) else "Marcar todos")
+            text="Desmarcar todos" if self._todos_marcados() else "Marcar todos")
         self._atualizar_previa()
 
     def _clicou_na_tabela(self, evento):
@@ -489,7 +523,7 @@ class App(ctk.CTk):
             self._alternar(linha)
 
     def _alternar(self, linha):
-        if self.ocupado:
+        if self.ocupado or int(linha) in self.travados:
             return
         self.desmarcados ^= {int(linha)}
         self.tabela.set(linha, "marca", "☐" if int(linha) in self.desmarcados else "☑")
@@ -710,6 +744,7 @@ class App(ctk.CTk):
 
     def _aplicar_fila(self, contatos, teste):
         self.contatos_fila, self.fila_de_teste = contatos, teste
+        self.fila_carregada = True
         self.desmarcados, self.resultados = set(), {}
         self._mostrar_anexos()
         clientes = sum(1 for c in contatos if c.publico == "cliente")
@@ -1008,8 +1043,8 @@ class App(ctk.CTk):
     def _sem_chamados_recentes(self, contatos):
         if self.fila_de_teste:
             return list(contatos)
-        recentes = self.historico.chamados_desde(fila_do_dia.DIAS_ENTRE_CONTATOS)
-        return [c for c in contatos if c.numero not in recentes]
+        travados, _ = fila_do_dia.bloqueios(contatos, self.historico.recebidos(), datetime.now())
+        return [c for i, c in enumerate(contatos) if i not in travados]
 
     def _rodar_automatico(self):
         """Sem ninguém na frente: nada de janelas de pergunta; tudo vai para o log do dia."""
@@ -1375,6 +1410,9 @@ class App(ctk.CTk):
         for item in self.travaveis:
             item.configure(state="disabled" if ocupado else "normal")
         self.botao_parar.configure(state="normal" if ocupado else "disabled")
+        if not ocupado and self.fila_carregada:  # o laço acima reabilita tudo: refaz as travas com o que acabou de sair
+            self._aplicar_travas()
+            self._preencher_tabela()
         self.botao_teste.configure(text="Enviando..." if ocupado else "Enviar teste")
         self.botao_enviar.configure(text=self._texto_do_botao())
 

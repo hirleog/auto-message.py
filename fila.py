@@ -32,6 +32,12 @@ MOTIVOS = {
     "cliente_sem_pedido": "Cliente sem pedido",
     "remarketing": "Já contratou: chamar de novo",
 }
+# Dias de espera antes de a mesma pessoa receber outra mensagem, conforme o motivo da próxima.
+# Espelha os intervalos da API (dash-api, fila-regras.ts, LIMITES). Ninguém recebe duas no mesmo dia.
+ESPERA_POR_MOTIVO = {
+    "tutorial_aprovado": 0, "tutorial_cliente": 0, "documento_recusado": 7, "documento_pendente": 7,
+    "pedido_sem_proposta": 3, "prestador_sem_proposta": 7, "cliente_sem_pedido": 7, "remarketing": 30,
+}
 # Prioridade dos motivos: o que é conversa parada sai primeiro; reativação, por último e em pouca quantidade.
 NIVEIS = {"todos": "Todos os motivos", "urgente": "Urgentes", "normal": "Normais", "baixa": "Baixa prioridade"}
 NIVEL_DO_MOTIVO = {
@@ -174,6 +180,49 @@ def com_anexo(contato, anexos: dict):
     """O arquivo escolhido para o motivo vale no lugar do que veio na fila."""
     nome = anexos.get(contato.situacao)
     return dataclasses.replace(contato, anexo=nome) if nome else contato
+
+
+def libera_em(motivo: str, ultimo: datetime) -> datetime:
+    """Quando quem recebeu algo em "ultimo" pode receber este motivo."""
+    amanha = datetime.combine(ultimo.date() + timedelta(days=1), datetime.min.time())
+    return max(ultimo + timedelta(days=ESPERA_POR_MOTIVO.get(motivo, DIAS_ENTRE_CONTATOS)), amanha)
+
+
+def bloqueios(contatos: list, recebidos: list, agora: datetime) -> tuple:
+    """Travas contra repetição, a partir do histórico deste computador.
+
+    Devolve ({índice do contato: quando libera}, {motivo: (liberados, aguardando, próxima liberação)}).
+    "Aguardando" junta quem está na fila travado e quem já saiu dela por ter recebido o motivo há pouco."""
+    ultimo, por_motivo = {}, {}
+    for numero, envio, quando in recebidos:
+        ultimo[numero] = max(quando, ultimo.get(numero, quando))
+        if envio.startswith("fila "):
+            chave = (envio[5:], numero)
+            por_motivo[chave] = max(quando, por_motivo.get(chave, quando))
+    travados, liberados, espera = {}, {}, {}
+    for i, c in enumerate(contatos):
+        quando = libera_em(c.situacao, ultimo[c.numero]) if c.numero in ultimo else None
+        if quando and quando > agora:
+            travados[i] = quando
+            espera.setdefault(c.situacao, {})[c.numero] = quando
+        else:
+            liberados[c.situacao] = liberados.get(c.situacao, 0) + 1
+    for (motivo, numero), enviado in por_motivo.items():
+        quando = libera_em(motivo, enviado)
+        if quando > agora:
+            espera.setdefault(motivo, {}).setdefault(numero, quando)
+    resumo = {}
+    for motivo in MOTIVOS:
+        presos = espera.get(motivo, {})
+        resumo[motivo] = (liberados.get(motivo, 0), len(presos), min(presos.values()) if presos else None)
+    return travados, resumo
+
+
+def prazo(quando: datetime, agora: datetime) -> str:
+    dias = (quando.date() - agora.date()).days
+    if dias <= 0:
+        return f"libera às {quando:%H:%M}"
+    return "libera amanhã" if dias == 1 else f"libera em {dias} dias"
 
 
 def filtrar_por_motivo(contatos: list, motivos) -> list:

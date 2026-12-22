@@ -102,6 +102,25 @@ class Testes(unittest.TestCase):
         self.assertEqual(fila._nome_da_tarefa(0, "09:00"), fila.TAREFA)
         self.assertEqual(fila._nome_da_tarefa(2, "10:30"), fila.TAREFA + "-1030")
 
+    def test_trava_contra_repeticao(self):
+        agora = datetime(2026, 12, 22, 15, 0)
+        def pessoa(numero, motivo):
+            return dados.Contato("", numero, "oi", "cliente", motivo)
+        contatos = [pessoa("1", "cliente_sem_pedido"), pessoa("2", "cliente_sem_pedido"),
+                    pessoa("3", "tutorial_cliente"), pessoa("4", "pedido_sem_proposta")]
+        recebidos = [("1", "fila cliente_sem_pedido", datetime(2026, 12, 22, 9, 0)),
+                     ("3", "fila cliente_sem_pedido", datetime(2026, 12, 22, 9, 0)),  # mesmo dia: nem tutorial
+                     ("4", "video.mp4", datetime(2026, 12, 19, 9, 0)),  # já passaram os 3 dias
+                     ("9", "fila remarketing", datetime(2026, 12, 12, 9, 0))]  # saiu da fila, ainda espera
+        travados, resumo = fila.bloqueios(contatos, recebidos, agora)
+        self.assertEqual(sorted(travados), [0, 2])
+        self.assertEqual(resumo["cliente_sem_pedido"][:2], (1, 2))  # um liberado; 1 e 3 aguardando
+        self.assertEqual(resumo["tutorial_cliente"], (0, 1, datetime(2026, 12, 23)))
+        self.assertEqual(resumo["pedido_sem_proposta"], (1, 0, None))
+        self.assertEqual(resumo["remarketing"], (0, 1, datetime(2027, 1, 11, 9, 0)))
+        self.assertEqual(fila.prazo(datetime(2026, 12, 23), agora), "libera amanhã")
+        self.assertEqual(fila.prazo(datetime(2026, 12, 29, 9, 0), agora), "libera em 7 dias")
+
     def test_niveis_agenda_e_teto(self):
         from datetime import datetime
         urgente = dados.Contato("A", "1", situacao="combinou_sem_pagar")
