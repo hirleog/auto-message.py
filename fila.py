@@ -1,9 +1,9 @@
 """Fila diária: busca no dashboard quem chamar, devolve o resultado e agenda a execução no Windows."""
 import dataclasses
 import json
+import re
 import shutil
 from pathlib import Path
-import re
 import subprocess
 import sys
 import urllib.error
@@ -139,7 +139,7 @@ def buscar_comunidade(cfg: dict):
     resposta = _chamar(cfg, "/robo/fila-ativacao/comunidade")
     if not resposta.get("ligada"):
         return None
-    return [i for i in resposta.get("itens", []) if i.get("id_pedido") and i.get("mensagem")]
+    return [{**i, "mensagem": link_do_site(i["mensagem"])} for i in resposta.get("itens", []) if i.get("id_pedido") and i.get("mensagem")]
 
 
 def devolver_comunidade(cfg: dict, id_pedido: str, status: str) -> None:
@@ -263,6 +263,19 @@ def _chamar(cfg: dict, caminho: str, corpo: dict = None, espera: int = 60) -> di
         raise RuntimeError(f"Não consegui falar com o dashboard: {getattr(erro, 'reason', erro)}")
 
 
+_LINK_RASTREADO = re.compile(r"https://[^\s/]+/r/(?:(c|p)[0-9a-z]+-[a-z]{2}|g(\d+))\b")
+_SITE = "https://use-tudu.com.br"
+
+
+def link_do_site(mensagem: str) -> str:
+    """O servidor pode mandar o link que passa pela API para contar cliques; quem recebe precisa ver o endereço do site."""
+    def trocar(m):
+        if m.group(2):
+            return f"{_SITE}/shared/{m.group(2)}"
+        return f"{_SITE}/" if m.group(1) == "c" else f"{_SITE}/tudu-professional"
+    return _LINK_RASTREADO.sub(trocar, mensagem)
+
+
 def buscar(cfg: dict) -> tuple:
     """Devolve os contatos e se o servidor está em modo de teste (sem intervalo entre avisos)."""
     contatos = []
@@ -273,7 +286,7 @@ def buscar(cfg: dict) -> tuple:
         if i["situacao"] == "pedido_sem_proposta" and i["publico"] == "cliente":
             continue
         if numero and i["mensagem"]:
-            contatos.append(Contato(i.get("nome") or "", numero, i["mensagem"], i["publico"], i["situacao"],
+            contatos.append(Contato(i.get("nome") or "", numero, link_do_site(i["mensagem"]), i["publico"], i["situacao"],
                                     str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or ""), i.get("rotulo") or "", anexo=i.get("anexo") or "",
                                     contexto=i.get("contexto") or ""))
     return contatos, bool(resposta.get("modo_teste"))

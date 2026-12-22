@@ -121,6 +121,13 @@ class Testes(unittest.TestCase):
         self.assertEqual(fila.prazo(datetime(2026, 12, 23), agora), "libera amanhã")
         self.assertEqual(fila.prazo(datetime(2026, 12, 29, 9, 0), agora), "libera em 7 dias")
 
+    def test_link_sempre_do_site(self):
+        api = "https://api-dash.use-tudu.com.br/r/"
+        self.assertEqual(fila.link_do_site(f"Acesse: {api}c1a-cp"), "Acesse: https://use-tudu.com.br/")
+        self.assertEqual(fila.link_do_site(f"{api}p9z-pp\n\nSAIR"), "https://use-tudu.com.br/tudu-professional\n\nSAIR")
+        self.assertEqual(fila.link_do_site(f"{api}g39097723"), "https://use-tudu.com.br/shared/39097723")
+        self.assertEqual(fila.link_do_site("https://use-tudu.com.br/"), "https://use-tudu.com.br/")
+
     def test_niveis_agenda_e_teto(self):
         from datetime import datetime
         urgente = dados.Contato("A", "1", situacao="combinou_sem_pagar")
