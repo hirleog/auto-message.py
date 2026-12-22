@@ -162,7 +162,7 @@ class Testes(unittest.TestCase):
         import json, threading
         from http.server import BaseHTTPRequestHandler, HTTPServer
         recebidos = []
-        versao = [2]
+        versao = [3]
 
         class Falso(BaseHTTPRequestHandler):
             def _responder(self, corpo):
@@ -192,7 +192,7 @@ class Testes(unittest.TestCase):
             fila.salvar_comunidade("Tudu Prestadores", "https://chat.whatsapp.com/x", True)
             self.assertTrue(fila.comunidade_pronta())
             self.assertEqual(fila.buscar_comunidade(fila.configuracao()), [{"id_pedido": "1", "mensagem": "m"}])
-            versao[0] = 1  # servidor antigo, sem o valor do prestador: não posta
+            versao[0] = 2  # servidor antigo, que ainda manda pedido velho: não posta
             self.assertIsNone(fila.buscar_comunidade(fila.configuracao()))
             fila.devolver_comunidade(fila.configuracao(), "1", "enviado")
             self.assertEqual(recebidos, [("/robo/fila-ativacao/comunidade/resultado", {"itens": [{"id_pedido": "1", "status": "enviado"}]}, "k")])

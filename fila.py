@@ -138,7 +138,7 @@ def comunidade_pronta(cfg: dict = None) -> bool:
 def buscar_comunidade(cfg: dict):
     """Pedidos novos que ainda não foram para a comunidade: [{"id_pedido", "mensagem"}]. None se o servidor não liberou."""
     resposta = _chamar(cfg, "/robo/fila-ativacao/comunidade")
-    if not resposta.get("ligada") or int(resposta.get("versao") or 1) < 2:  # servidor antigo não informa o valor
+    if not resposta.get("ligada") or int(resposta.get("versao") or 1) < 3:  # servidor antigo ainda manda pedido velho
         return None
     return [{**i, "mensagem": link_do_site(i["mensagem"])} for i in resposta.get("itens", []) if i.get("id_pedido") and i.get("mensagem")]
 
