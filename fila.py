@@ -29,6 +29,7 @@ MOTIVOS = {
     "documento_pendente": "Documento não enviado",
     "pedido_sem_proposta": "Pedido sem proposta (chamar prestador)",
     "prestador_sem_proposta": "Prestador sem proposta",
+    "convite_comunidade": "Convite para a comunidade",
     "cliente_sem_pedido": "Cliente sem pedido",
     "remarketing": "Já contratou: chamar de novo",
 }
@@ -36,7 +37,7 @@ MOTIVOS = {
 # Espelha os intervalos da API (dash-api, fila-regras.ts, LIMITES). Ninguém recebe duas no mesmo dia.
 ESPERA_POR_MOTIVO = {
     "tutorial_aprovado": 0, "tutorial_cliente": 0, "documento_recusado": 7, "documento_pendente": 7,
-    "pedido_sem_proposta": 1, "prestador_sem_proposta": 7, "cliente_sem_pedido": 7, "remarketing": 30,
+    "pedido_sem_proposta": 1, "prestador_sem_proposta": 7, "convite_comunidade": 3650, "cliente_sem_pedido": 7, "remarketing": 30,
 }
 # Prioridade dos motivos: o que é conversa parada sai primeiro; reativação, por último e em pouca quantidade.
 NIVEIS = {"todos": "Todos os motivos", "urgente": "Urgentes", "normal": "Normais", "baixa": "Baixa prioridade"}
@@ -45,7 +46,7 @@ NIVEL_DO_MOTIVO = {
     "proposta_sem_resposta": "urgente", "prestador_sem_resposta": "urgente", "pedido_sem_proposta": "urgente",
     "tutorial_aprovado": "normal", "tutorial_cliente": "normal", "documento_recusado": "normal",
     "documento_pendente": "normal",
-    "prestador_sem_proposta": "baixa", "cliente_sem_pedido": "baixa",
+    "prestador_sem_proposta": "baixa", "convite_comunidade": "baixa", "cliente_sem_pedido": "baixa",
     "remarketing": "baixa",
 }
 ORDEM_DOS_NIVEIS = ("urgente", "normal", "baixa")

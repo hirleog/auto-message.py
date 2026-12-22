@@ -24,7 +24,7 @@ LIMITE_VIDEO_MB = 64
 IMAGENS = (".jpg", ".jpeg", ".png")
 TIPOS_DE_ANEXO = [("Imagem, vídeo ou PDF", "*.mp4 *.jpg *.jpeg *.png *.pdf"), ("Todos os arquivos", "*.*")]
 MOTIVOS_DE_CLIENTE = {"combinou_sem_pagar", "valor_sem_resposta", "pergunta_sem_resposta", "proposta_sem_resposta",
-                      "tutorial_cliente", "pedido_sem_proposta",
+                      "tutorial_cliente",
                       "cliente_sem_pedido", "remarketing"}
 ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
 COR_FILA = "#f80e6e"
