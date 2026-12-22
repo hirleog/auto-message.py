@@ -1334,6 +1334,8 @@ class App(ctk.CTk):
             return
         com = cfg["comunidade"]
         self.zap.abrir()
+        # Se o grupo não abre, o problema é da tela e não do pedido: para aqui, sem contar falha em nenhum.
+        self.zap.abrir_grupo(com["nome"], com["link"])
         enviados = erros = 0
         pausas = []
         for posicao, pedido in enumerate(pedidos, start=1):

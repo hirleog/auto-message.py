@@ -228,7 +228,10 @@ class WhatsApp:
         self.navegador.get("https://web.whatsapp.com/")
         self._esperar(lambda: self._achar("logado"), 60, "O WhatsApp Web não carregou.")
         busca = self._esperar(lambda: self._achar("busca"), 20, "Não achei a caixa de busca do WhatsApp.")
-        busca.click()
+        try:
+            busca.click()
+        except WebDriverException:  # balão de novidade do WhatsApp por cima da busca
+            self.navegador.execute_script("arguments[0].focus();", busca)
         busca.send_keys(nome)
         self.avisar(f'Procurando "{nome}"...')
         resultado = self._esperar(lambda: self.navegador.execute_script(_JS_ACHAR_GRUPO, nome), 20,
