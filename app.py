@@ -317,10 +317,10 @@ class App(ctk.CTk):
         estilo.configure("Fila.Treeview.Heading", background=CARTAO, foreground=SUAVE, relief="flat",
                          font=("Segoe UI Semibold", -int(12 * escala)))
         estilo.map("Fila.Treeview", background=[("selected", "#fde7f1")], foreground=[("selected", TINTA)])
-        self.tabela = ttk.Treeview(caixa, columns=("marca", "nome", "telefone", "motivo", "envio"), show="headings",
+        self.tabela = ttk.Treeview(caixa, columns=("marca", "nome", "telefone", "pedido", "motivo", "envio"), show="headings",
                                    style="Fila.Treeview", selectmode="browse", height=10)
-        for coluna, titulo, largura in (("marca", "", 36), ("nome", "Nome", 110), ("telefone", "Telefone", 130),
-                                        ("motivo", "Motivo", 200), ("envio", "Envio", 90)):
+        for coluna, titulo, largura in (("marca", "", 36), ("nome", "Nome", 100), ("telefone", "Telefone", 120),
+                                        ("pedido", "Pedido", 90), ("motivo", "Motivo", 180), ("envio", "Envio", 100)):
             self.tabela.heading(coluna, text=titulo, anchor="w")
             self.tabela.column(coluna, width=int(largura * escala), minwidth=int((36 if coluna == "marca" else 60) * escala),
                                stretch=coluna != "marca", anchor="w")
@@ -505,7 +505,8 @@ class App(ctk.CTk):
             c = self.contatos_fila[i]
             self.tabela.insert("", "end", iid=str(i), values=(
                 "🔒" if i in self.travados else "☐" if i in self.desmarcados else "☑",
-                c.nome or "Sem nome", dados.formatar_para_tela(c.numero), c.rotulo or c.situacao,
+                c.nome or "Sem nome", dados.formatar_para_tela(c.numero),
+                f"#{c.pedido}" if c.pedido else "", c.rotulo or c.situacao,
                 self.resultados.get(i) or (fila_do_dia.prazo(self.travados[i], agora) if i in self.travados else "")))
         if visiveis:
             self.vazio.place_forget()

@@ -165,3 +165,5 @@ Quem já recebeu uma mensagem não recebe outra no mesmo dia. Depois disso, vale
 - "Cliente sem pedido (1 · 1 🔒)" quer dizer 1 liberado e 1 aguardando.
 - O envio automático segue a mesma regra. No modo de teste não há trava.
 - A trava usa o histórico deste computador (pasta "registros"). Não apague essa pasta; ao trocar de computador, leve junto. O dashboard também tira da fila quem já foi chamado.
+
+A coluna **Pedido** mostra o número do pedido que motivou o aviso, para comparar no dashboard. Motivos sem pedido (cadastro, documentos) ficam em branco.
