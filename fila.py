@@ -137,7 +137,7 @@ def comunidade_pronta(cfg: dict = None) -> bool:
 def buscar_comunidade(cfg: dict):
     """Pedidos novos que ainda não foram para a comunidade: [{"id_pedido", "mensagem"}]. None se o servidor não liberou."""
     resposta = _chamar(cfg, "/robo/fila-ativacao/comunidade")
-    if not resposta.get("ligada"):
+    if not resposta.get("ligada") or int(resposta.get("versao") or 1) < 2:  # servidor antigo não informa o valor
         return None
     return [{**i, "mensagem": link_do_site(i["mensagem"])} for i in resposta.get("itens", []) if i.get("id_pedido") and i.get("mensagem")]
 
@@ -491,6 +491,39 @@ def sincronizar_com_o_dashboard() -> None:
         avisar_execucao(e["id"])
 
 
+# A cada 10 minutos, das 8h às 20h, uma tarefa à parte confere se há pedido novo para a comunidade.
+TAREFA_COMUNIDADE = "TuduComunidade"
+
+
+def agendar_comunidade() -> None:
+    if not getattr(sys, "frozen", False):
+        raise RuntimeError("O agendamento só funciona no TuduDisparador.exe.")
+    _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", TAREFA_COMUNIDADE, "/ST", "08:00", "/RI", "10", "/DU", "11:59",
+              "/TR", f'"{sys.executable}" --comunidade')
+
+
+def comunidade_agendada() -> bool:
+    try:
+        _schtasks("/Query", "/TN", TAREFA_COMUNIDADE)
+        return True
+    except (RuntimeError, OSError):
+        return False
+
+
+def cancelar_comunidade() -> None:
+    if comunidade_agendada():
+        _schtasks("/Delete", "/F", "/TN", TAREFA_COMUNIDADE)
+
+
+def ha_pedido_para_a_comunidade() -> bool:
+    """Pergunta antes de abrir qualquer janela: sem pedido novo, a tarefa termina sem aparecer na tela."""
+    try:
+        cfg = configuracao()
+        return dentro_do_horario() and comunidade_pronta(cfg) and bool(buscar_comunidade(cfg))
+    except Exception:
+        return False
+
+
 def cancelar_agendamento():
     """Remove a tarefa principal e as dos horários extras."""
     for nome in _tarefas_existentes() or [TAREFA]:
@@ -509,4 +542,7 @@ def ja_tem_outro_aberto() -> bool:
         return False
     import ctypes
     _trava = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\TuduDisparadorUnico")
-    return ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+    ocupado = ctypes.windll.kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+    if ocupado:  # solta a referência, senão a trava continuaria existindo por nossa causa enquanto esperamos
+        ctypes.windll.kernel32.CloseHandle(_trava)
+    return ocupado

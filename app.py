@@ -4,6 +4,7 @@ import os
 import queue
 import subprocess
 import sys
+import time
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -53,7 +54,7 @@ def faixa_gradiente(largura=2560, altura=60) -> Image.Image:
 
 
 class App(ctk.CTk):
-    def __init__(self, automatico=False):
+    def __init__(self, automatico=False, so_comunidade=False):
         super().__init__(fg_color=FUNDO)
         self.automatico = automatico  # aberto pelo agendamento do Windows: envia sem perguntar e fecha
         ctk.set_appearance_mode("light")
@@ -105,7 +106,9 @@ class App(ctk.CTk):
         self._mostrar_ultimo()
         if not automatico and fila_do_dia.estado_da_chave() == "salva":
             self._avisar_dashboard()
-        if automatico:
+        if so_comunidade:
+            self.after(1500, self._rodar_comunidade)
+        elif automatico:
             self.after(1500, self._rodar_automatico)
         elif fila_do_dia.estado_da_chave() == "salva":
             self.after(600, self._atualizar_fila)
@@ -937,7 +940,7 @@ class App(ctk.CTk):
         com = fila_do_dia.configuracao()["comunidade"]
         janela = ctk.CTkToplevel(self)
         janela.title("Comunidade de prestadores")
-        janela.geometry("560x400")
+        janela.geometry("560x540")
         janela.configure(fg_color=FUNDO)
         janela.after(200, janela.lift)
         ctk.CTkLabel(janela, text="Novos pedidos na comunidade do WhatsApp", font=self.fonte(15, titulo=True),
@@ -987,6 +990,41 @@ class App(ctk.CTk):
                 self._travar(True)
                 self.tarefas.put(("comunidade",))
                 resposta.configure(text="Enviando. Acompanhe pelo registro do programa.", text_color=SUAVE)
+
+        def situacao_da_tarefa():
+            ligada_no_windows = fila_do_dia.comunidade_agendada()
+            estado.configure(text="✔ Conferindo pedidos novos a cada 10 minutos, das 8h às 20h." if ligada_no_windows
+                             else "A conferência a cada 10 minutos está desligada.",
+                             text_color=SUCESSO if ligada_no_windows else SUAVE)
+
+        def ligar_tarefa():
+            if not nome.get().strip():
+                resposta.configure(text="Escreva o nome da comunidade.", text_color=AVISO)
+                return
+            ligada.select()
+            salvar()
+            try:
+                fila_do_dia.agendar_comunidade()
+            except Exception as erro:
+                resposta.configure(text=str(erro), text_color=PERIGO)
+                return
+            situacao_da_tarefa()
+
+        def desligar_tarefa():
+            try:
+                fila_do_dia.cancelar_comunidade()
+            except Exception as erro:
+                resposta.configure(text=str(erro), text_color=PERIGO)
+                return
+            situacao_da_tarefa()
+
+        tarefa = ctk.CTkFrame(janela, fg_color="transparent")
+        tarefa.pack(fill="x", padx=18, pady=(14, 0))
+        self._botao(tarefa, "Ligar a cada 10 min", ligar_tarefa, height=32, width=160).pack(side="left")
+        self._botao(tarefa, "Desligar", desligar_tarefa, height=32, width=90).pack(side="left", padx=8)
+        estado = ctk.CTkLabel(janela, text="", font=self.fonte(12), anchor="w", justify="left", wraplength=520)
+        estado.pack(fill="x", padx=18, pady=(4, 0))
+        situacao_da_tarefa()
 
         botoes = ctk.CTkFrame(janela, fg_color="transparent")
         botoes.pack(fill="x", padx=18, pady=(14, 4))
@@ -1046,6 +1084,12 @@ class App(ctk.CTk):
             return list(contatos)
         travados, _ = fila_do_dia.bloqueios(contatos, self.historico.recebidos(), datetime.now())
         return [c for i, c in enumerate(contatos) if i not in travados]
+
+    def _rodar_comunidade(self):
+        """Só os pedidos novos para a comunidade; fecha em seguida, sem contar como disparo da fila."""
+        self._escrever(f"Comunidade: conferindo pedidos novos ({datetime.now():%H:%M}).")
+        if not self._comunidade_depois():
+            self._sair()
 
     def _rodar_automatico(self):
         """Sem ninguém na frente: nada de janelas de pergunta; tudo vai para o log do dia."""
@@ -1494,10 +1538,19 @@ def autoteste():
 def main():
     if "--autoteste" in sys.argv:
         return autoteste()
-    if fila_do_dia.ja_tem_outro_aberto() and "--fila-do-dia" in sys.argv:
-        return  # um envio ainda está em andamento: este horário fica para o próximo, sem brigar pelo Chrome
+    lote, comunidade = "--fila-do-dia" in sys.argv, "--comunidade" in sys.argv
+    ocupado = fila_do_dia.ja_tem_outro_aberto()
+    for _ in range(40):  # um lote espera até 10 min a postagem da comunidade (ou o lote anterior) terminar
+        if not (ocupado and lote):
+            break
+        time.sleep(15)
+        ocupado = fila_do_dia.ja_tem_outro_aberto()
+    if ocupado and (lote or comunidade):
+        return  # sem brigar pelo Chrome: fica para a próxima
+    if comunidade and not fila_do_dia.ha_pedido_para_a_comunidade():
+        return
     try:
-        App(automatico="--fila-do-dia" in sys.argv).mainloop()
+        App(automatico=lote or comunidade, so_comunidade=comunidade).mainloop()
     except ValueError as erro:
         messagebox.showerror("Disparador Tudü", str(erro))
 

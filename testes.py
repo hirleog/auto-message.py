@@ -162,6 +162,7 @@ class Testes(unittest.TestCase):
         import json, threading
         from http.server import BaseHTTPRequestHandler, HTTPServer
         recebidos = []
+        versao = [2]
 
         class Falso(BaseHTTPRequestHandler):
             def _responder(self, corpo):
@@ -170,7 +171,7 @@ class Testes(unittest.TestCase):
                 self.wfile.write(dados_)
 
             def do_GET(self):
-                self._responder({"ligada": self.path.endswith("comunidade"), "itens": [{"id_pedido": "1", "mensagem": "m"}, {"id_pedido": "", "mensagem": "x"}]})
+                self._responder({"ligada": self.path.endswith("comunidade"), "versao": versao[0], "itens": [{"id_pedido": "1", "mensagem": "m"}, {"id_pedido": "", "mensagem": "x"}]})
 
             def do_POST(self):
                 recebidos.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.headers["x-robo-chave"]))
@@ -191,6 +192,8 @@ class Testes(unittest.TestCase):
             fila.salvar_comunidade("Tudu Prestadores", "https://chat.whatsapp.com/x", True)
             self.assertTrue(fila.comunidade_pronta())
             self.assertEqual(fila.buscar_comunidade(fila.configuracao()), [{"id_pedido": "1", "mensagem": "m"}])
+            versao[0] = 1  # servidor antigo, sem o valor do prestador: não posta
+            self.assertIsNone(fila.buscar_comunidade(fila.configuracao()))
             fila.devolver_comunidade(fila.configuracao(), "1", "enviado")
             self.assertEqual(recebidos, [("/robo/fila-ativacao/comunidade/resultado", {"itens": [{"id_pedido": "1", "status": "enviado"}]}, "k")])
         servidor.shutdown()
