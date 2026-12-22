@@ -235,10 +235,13 @@ def estado_da_chave() -> str:
         return "erro"
 
 
-def dentro_do_horario(agora: datetime = None) -> bool:
-    """Segunda a sábado, das 8h às 20h."""
+ATE_QUE_HORAS_COMUNIDADE = 22  # o grupo vai até mais tarde que as mensagens individuais
+
+
+def dentro_do_horario(agora: datetime = None, ate: int = 20) -> bool:
+    """Segunda a sábado, das 8h às 20h (a comunidade passa o seu próprio limite)."""
     agora = agora or datetime.now()
-    return agora.weekday() != 6 and 8 <= agora.hour < 20
+    return agora.weekday() != 6 and 8 <= agora.hour < ate
 
 
 def _chamar(cfg: dict, caminho: str, corpo: dict = None, espera: int = 60) -> dict:
@@ -492,14 +495,14 @@ def sincronizar_com_o_dashboard() -> None:
         avisar_execucao(e["id"])
 
 
-# A cada 10 minutos, das 8h às 20h, uma tarefa à parte confere se há pedido novo para a comunidade.
+# A cada 10 minutos, das 8h às 22h, uma tarefa à parte confere se há pedido novo para a comunidade.
 TAREFA_COMUNIDADE = "TuduComunidade"
 
 
 def agendar_comunidade() -> None:
     if not getattr(sys, "frozen", False):
         raise RuntimeError("O agendamento só funciona no TuduDisparador.exe.")
-    _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", TAREFA_COMUNIDADE, "/ST", "08:00", "/RI", "10", "/DU", "11:59",
+    _schtasks("/Create", "/F", "/SC", "DAILY", "/TN", TAREFA_COMUNIDADE, "/ST", "08:00", "/RI", "10", "/DU", "13:59",
               "/TR", f'"{sys.executable}" --comunidade')
 
 
@@ -520,7 +523,7 @@ def ha_pedido_para_a_comunidade() -> bool:
     """Pergunta antes de abrir qualquer janela: sem pedido novo, a tarefa termina sem aparecer na tela."""
     try:
         cfg = configuracao()
-        return dentro_do_horario() and comunidade_pronta(cfg) and bool(buscar_comunidade(cfg))
+        return dentro_do_horario(ate=ATE_QUE_HORAS_COMUNIDADE) and comunidade_pronta(cfg) and bool(buscar_comunidade(cfg))
     except Exception:
         return False
 

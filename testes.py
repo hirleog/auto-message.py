@@ -202,6 +202,8 @@ class Testes(unittest.TestCase):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 9, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 20, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 20, 10, 0)))  # domingo
+        self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 21, 50), ate=fila.ATE_QUE_HORAS_COMUNIDADE))
+        self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 22, 0), ate=fila.ATE_QUE_HORAS_COMUNIDADE))
 
     def test_colunas_extras(self):
         with tempfile.TemporaryDirectory() as pasta:

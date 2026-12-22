@@ -993,7 +993,7 @@ class App(ctk.CTk):
 
         def situacao_da_tarefa():
             ligada_no_windows = fila_do_dia.comunidade_agendada()
-            estado.configure(text="✔ Conferindo pedidos novos a cada 10 minutos, das 8h às 20h." if ligada_no_windows
+            estado.configure(text="✔ Conferindo pedidos novos a cada 10 minutos, das 8h às 22h." if ligada_no_windows
                              else "A conferência a cada 10 minutos está desligada.",
                              text_color=SUCESSO if ligada_no_windows else SUAVE)
 
@@ -1322,7 +1322,7 @@ class App(ctk.CTk):
         cfg = fila_do_dia.configuracao()
         if not fila_do_dia.comunidade_pronta(cfg):
             return
-        if not fila_do_dia.dentro_do_horario():
+        if not fila_do_dia.dentro_do_horario(ate=fila_do_dia.ATE_QUE_HORAS_COMUNIDADE):
             self.fila.put(("log", "Comunidade: fora do horário de envio. Fica para a próxima.", AVISO))
             return
         pedidos = fila_do_dia.buscar_comunidade(cfg)

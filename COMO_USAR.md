@@ -151,7 +151,7 @@ Para o número parecer um atendimento humano, o envio automático manda lotes pe
   - **Urgentes** (conversa ou pedido parado): fechado e falta pagar, enviou valor ou horário, profissional perguntou ou respondeu, prestador não respondeu, pedido sem proposta.
   - **Normais**: vídeos de tutorial, documento recusado e documento não enviado.
   - **Baixa prioridade**: prestador sem proposta, cliente sem pedido e já contratou.
-- **Comunidade a cada 10 minutos:** em **Comunidade**, clique em **Ligar a cada 10 min**. Só aparece na tela quando há pedido novo recém-criado (últimos 20 minutos) e com vaga, até 3 por vez. Pedido antigo não vai ao grupo.
+- **Comunidade a cada 10 minutos:** em **Comunidade**, clique em **Ligar a cada 10 min**. Só aparece na tela quando há pedido novo recém-criado (últimos 20 minutos) e com vaga, até 3 por vez. Pedido antigo não vai ao grupo. A comunidade funciona até as 22h (as mensagens individuais, até as 20h).
 - A agenda sugerida usa **Todos os motivos** em todos os horários: cada lote busca a fila do momento, então o que for chegando entra no lote seguinte.
 - **Pedido sem proposta** chama os prestadores (5 por vez, a cada 4 horas, no máximo 3 vezes por pedido), não o cliente.
 - Alguns avisos terminam com "é só responder SAIR". Quem responder, exclua no painel, em **Fila de ativação**, "Quem não quer receber mensagens".
