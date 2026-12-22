@@ -54,7 +54,7 @@ TETO_DIARIO = 60  # mensagens por dia neste número (fila e envio manual somados
 # Agenda sugerida: lotes pequenos ao longo do dia. Somam 60 mensagens, o mesmo do teto diário. Cada lote pega a fila
 # inteira em ordem de prioridade, então os urgentes saem antes e o que sobrar do dia vai para os demais, até zerar.
 AGENDA_SUGERIDA = [{"hora": h, "nivel": "todos", "max": m} for h, m in (
-    ("09:00", 8), ("10:30", 8), ("11:30", 8), ("13:00", 8), ("14:30", 7), ("15:30", 7), ("16:30", 7), ("18:00", 7))]
+    ("09:00", 8), ("10:30", 8), ("12:00", 8), ("13:30", 7), ("15:00", 7), ("16:30", 7), ("18:00", 8), ("19:30", 7))]
 # Comunidade de prestadores no WhatsApp: o robô posta ali os pedidos novos. Fica desligada até alguém preencher o nome e ligar.
 COMUNIDADE = {"nome": "", "link": "https://chat.whatsapp.com/F22bloaK2q23I6bEnB110N", "ligada": False}
 PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None, "anexos": {},
