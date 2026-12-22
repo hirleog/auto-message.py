@@ -151,6 +151,9 @@ Para o número parecer um atendimento humano, o envio automático manda lotes pe
   - **Urgentes** (conversa ou pedido parado): fechado e falta pagar, enviou valor ou horário, profissional perguntou ou respondeu, prestador não respondeu, pedido sem proposta.
   - **Normais**: vídeos de tutorial, documento recusado e documento não enviado.
   - **Baixa prioridade**: prestador sem proposta, cliente sem pedido e já contratou.
+- A agenda sugerida usa **Todos os motivos** em todos os horários: cada lote busca a fila do momento, então o que for chegando entra no lote seguinte.
+- **Pedido sem proposta** chama os prestadores (5 por vez, a cada 4 horas, no máximo 3 vezes por pedido), não o cliente.
+- Alguns avisos terminam com "é só responder SAIR". Quem responder, exclua no painel, em **Fila de ativação**, "Quem não quer receber mensagens".
 - Dentro de cada lote os urgentes saem primeiro. Quem já recebeu aviso recentemente não recebe de novo.
 - **Máximo por dia neste número** (padrão 60): soma o envio automático e o manual. Ao atingir, o automático para e avisa. No envio manual o programa pergunta antes de passar do máximo.
 - O robô para sozinho se, depois de 6 envios, metade deu problema (possível bloqueio do número).

@@ -827,8 +827,8 @@ class App(ctk.CTk):
         self.teto.delete(0, "end")
         self.teto.insert(0, str(fila_do_dia.TETO_DIARIO))
         self.info_agenda.configure(
-            text="Sugestão carregada: urgentes (conversa ou pedido parado) 5 vezes ao dia, normais 2 vezes e baixa prioridade "
-                 "uma vez no fim da tarde, em lotes pequenos. Ajuste se quiser e clique em Agendar para valer.",
+            text="Sugestão carregada: 8 lotes pequenos ao longo do dia, sempre na ordem de prioridade, até zerar a fila ou "
+                 "chegar ao máximo do dia. Ajuste se quiser e clique em Agendar para valer.",
             text_color=AVISO)
 
     def _mostrar_agendamento(self):

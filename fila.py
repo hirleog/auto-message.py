@@ -27,7 +27,7 @@ MOTIVOS = {
     "tutorial_cliente": "Cliente novo: vídeo tutorial",
     "documento_recusado": "Documento recusado",
     "documento_pendente": "Documento não enviado",
-    "pedido_sem_proposta": "Pedido sem proposta",
+    "pedido_sem_proposta": "Pedido sem proposta (chamar prestador)",
     "prestador_sem_proposta": "Prestador sem proposta",
     "cliente_sem_pedido": "Cliente sem pedido",
     "remarketing": "Já contratou: chamar de novo",
@@ -36,7 +36,7 @@ MOTIVOS = {
 # Espelha os intervalos da API (dash-api, fila-regras.ts, LIMITES). Ninguém recebe duas no mesmo dia.
 ESPERA_POR_MOTIVO = {
     "tutorial_aprovado": 0, "tutorial_cliente": 0, "documento_recusado": 7, "documento_pendente": 7,
-    "pedido_sem_proposta": 3, "prestador_sem_proposta": 7, "cliente_sem_pedido": 7, "remarketing": 30,
+    "pedido_sem_proposta": 1, "prestador_sem_proposta": 7, "cliente_sem_pedido": 7, "remarketing": 30,
 }
 # Prioridade dos motivos: o que é conversa parada sai primeiro; reativação, por último e em pouca quantidade.
 NIVEIS = {"todos": "Todos os motivos", "urgente": "Urgentes", "normal": "Normais", "baixa": "Baixa prioridade"}
@@ -50,13 +50,10 @@ NIVEL_DO_MOTIVO = {
 }
 ORDEM_DOS_NIVEIS = ("urgente", "normal", "baixa")
 TETO_DIARIO = 60  # mensagens por dia neste número (fila e envio manual somados)
-# Agenda sugerida: lotes pequenos ao longo do dia. Somam 60 mensagens, o mesmo do teto diário.
-AGENDA_SUGERIDA = [
-    {"hora": "09:00", "nivel": "urgente", "max": 8}, {"hora": "10:30", "nivel": "normal", "max": 6},
-    {"hora": "11:00", "nivel": "urgente", "max": 8}, {"hora": "13:00", "nivel": "urgente", "max": 8},
-    {"hora": "15:00", "nivel": "urgente", "max": 8}, {"hora": "16:00", "nivel": "normal", "max": 6},
-    {"hora": "17:00", "nivel": "urgente", "max": 8}, {"hora": "18:00", "nivel": "baixa", "max": 8},
-]
+# Agenda sugerida: lotes pequenos ao longo do dia. Somam 60 mensagens, o mesmo do teto diário. Cada lote pega a fila
+# inteira em ordem de prioridade, então os urgentes saem antes e o que sobrar do dia vai para os demais, até zerar.
+AGENDA_SUGERIDA = [{"hora": h, "nivel": "todos", "max": m} for h, m in (
+    ("09:00", 8), ("10:30", 8), ("11:30", 8), ("13:00", 8), ("14:30", 7), ("15:30", 7), ("16:30", 7), ("18:00", 7))]
 # Comunidade de prestadores no WhatsApp: o robô posta ali os pedidos novos. Fica desligada até alguém preencher o nome e ligar.
 COMUNIDADE = {"nome": "", "link": "https://chat.whatsapp.com/F22bloaK2q23I6bEnB110N", "ligada": False}
 PADRAO = {"endereco": "https://dash-api-homolog.use-tudu.com.br", "chave": "", "limite": 50, "motivos": None, "anexos": {},
@@ -272,6 +269,9 @@ def buscar(cfg: dict) -> tuple:
     resposta = _chamar(cfg, "/robo/fila-ativacao")
     for i in resposta["itens"]:
         numero = formatar_telefone(i["telefone"])
+        # Servidor antigo ainda manda "pedido sem proposta" para o cliente; quem deve receber esse aviso é o prestador.
+        if i["situacao"] == "pedido_sem_proposta" and i["publico"] == "cliente":
+            continue
         if numero and i["mensagem"]:
             contatos.append(Contato(i.get("nome") or "", numero, i["mensagem"], i["publico"], i["situacao"],
                                     str(i.get("id_pedido") or ""), str(i.get("pessoa_id") or ""), i.get("rotulo") or "", anexo=i.get("anexo") or "",
