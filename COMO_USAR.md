@@ -148,9 +148,9 @@ comece com poucos por dia e tire da planilha quem pedir para não receber mais.
 Para o número parecer um atendimento humano, o envio automático manda lotes pequenos ao longo do dia:
 
 - Cada horário do agendamento tem um **nível** e um **máximo de mensagens**. Use **+ Horário** para adicionar e ✕ para tirar. **Usar sugestão** preenche uma agenda pronta; clique em **Agendar** para valer.
-  - **Urgentes** (conversa parada): fechado e falta pagar, enviou valor ou horário, profissional perguntou ou respondeu, prestador não respondeu.
+  - **Urgentes** (conversa ou pedido parado): fechado e falta pagar, enviou valor ou horário, profissional perguntou ou respondeu, prestador não respondeu, pedido sem proposta.
   - **Normais**: vídeos de tutorial, documento recusado e documento não enviado.
-  - **Baixa prioridade**: pedido sem proposta, prestador sem proposta, cliente sem pedido e já contratou.
+  - **Baixa prioridade**: prestador sem proposta, cliente sem pedido e já contratou.
 - Dentro de cada lote os urgentes saem primeiro. Quem já recebeu aviso recentemente não recebe de novo.
 - **Máximo por dia neste número** (padrão 60): soma o envio automático e o manual. Ao atingir, o automático para e avisa. No envio manual o programa pergunta antes de passar do máximo.
 - O robô para sozinho se, depois de 6 envios, metade deu problema (possível bloqueio do número).

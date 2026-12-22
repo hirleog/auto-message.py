@@ -42,10 +42,10 @@ ESPERA_POR_MOTIVO = {
 NIVEIS = {"todos": "Todos os motivos", "urgente": "Urgentes", "normal": "Normais", "baixa": "Baixa prioridade"}
 NIVEL_DO_MOTIVO = {
     "combinou_sem_pagar": "urgente", "valor_sem_resposta": "urgente", "pergunta_sem_resposta": "urgente",
-    "proposta_sem_resposta": "urgente", "prestador_sem_resposta": "urgente",
+    "proposta_sem_resposta": "urgente", "prestador_sem_resposta": "urgente", "pedido_sem_proposta": "urgente",
     "tutorial_aprovado": "normal", "tutorial_cliente": "normal", "documento_recusado": "normal",
     "documento_pendente": "normal",
-    "pedido_sem_proposta": "baixa", "prestador_sem_proposta": "baixa", "cliente_sem_pedido": "baixa",
+    "prestador_sem_proposta": "baixa", "cliente_sem_pedido": "baixa",
     "remarketing": "baixa",
 }
 ORDEM_DOS_NIVEIS = ("urgente", "normal", "baixa")
