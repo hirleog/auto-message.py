@@ -106,7 +106,7 @@ O número do robô precisa ser administrador da comunidade. O servidor só liber
 
 ## Cliques nos links
 
-Com `LINK_RASTREIO_BASE` configurado no servidor, o link das mensagens passa pela API e o painel mostra quem clicou, por motivo, e quem ativou depois (cliente criou pedido, prestador mandou proposta). A prévia que o próprio WhatsApp gera não conta como clique.
+Com `LINK_RASTREIO_BASE` configurado no servidor, o link das mensagens passa pela API e o painel mostra quem clicou, por motivo, e quem ativou depois (cliente criou pedido, prestador mandou proposta). A prévia que o próprio WhatsApp gera não conta como clique. O robô mantém o link `use-tudu.com.br/r/...` na mensagem (é o que conta o clique), e o clique já abre a tela do assunto, como o chat do pedido.
 
 ## Levar para outro computador
 
@@ -142,3 +142,32 @@ As fotos podem mostrar conversas e contatos, então compartilhe com cuidado.
 
 O WhatsApp pode banir números que fazem disparo automatizado. Envie só para quem tem cadastro na Tudü,
 comece com poucos por dia e tire da planilha quem pedir para não receber mais.
+
+## Lotes por prioridade, vários horários e teto por dia
+
+Para o número parecer um atendimento humano, o envio automático manda lotes pequenos ao longo do dia:
+
+- Cada horário do agendamento tem um **nível** e um **máximo de mensagens**. Use **+ Horário** para adicionar e ✕ para tirar. **Usar sugestão** preenche uma agenda pronta; clique em **Agendar** para valer.
+  - **Urgentes** (conversa ou pedido parado): fechado e falta pagar, enviou valor ou horário, profissional perguntou ou respondeu, prestador não respondeu, pedido sem proposta.
+  - **Normais**: vídeos de tutorial, documento recusado e documento não enviado.
+  - **Baixa prioridade**: prestador sem proposta, cliente sem pedido e já contratou.
+- **Comunidade a cada 10 minutos:** em **Comunidade**, clique em **Ligar a cada 10 min**. Só aparece na tela quando há pedido novo recém-criado (últimos 20 minutos) e com vaga, até 3 por vez. Pedido antigo não vai ao grupo. A comunidade funciona até as 22h (as mensagens individuais, até as 20h).
+- A agenda sugerida usa **Todos os motivos** em todos os horários: cada lote busca a fila do momento, então o que for chegando entra no lote seguinte.
+- **Pedido sem proposta** chama os prestadores (5 por vez, a cada 4 horas, no máximo 3 vezes por pedido), não o cliente.
+- Alguns avisos terminam com "é só responder SAIR". Quem responder, exclua no painel, em **Fila de ativação**, "Quem não quer receber mensagens".
+- Dentro de cada lote os urgentes saem primeiro. Quem já recebeu aviso recentemente não recebe de novo.
+- **Máximo por dia neste número** (padrão 60): soma o envio automático e o manual. Ao atingir, o automático para e avisa. No envio manual o programa pergunta antes de passar do máximo.
+- O robô para sozinho se, depois de 6 envios, metade deu problema (possível bloqueio do número).
+- Sem agenda por nível, o envio automático funciona como antes: um horário, todos os motivos marcados, até o "Máximo desta vez".
+
+## Trava contra repetição
+
+Quem já recebeu uma mensagem não recebe outra no mesmo dia. Depois disso, vale o intervalo do próximo motivo: 3 dias no geral, 7 para documentos, prestador sem proposta e cliente sem pedido, 30 para quem já contratou. Os tutoriais liberam no dia seguinte.
+
+- Na lista, a pessoa travada aparece com cadeado e o prazo, e não pode ser marcada.
+- Motivo sem ninguém liberado fica desabilitado, com o prazo para voltar. A escolha feita antes volta sozinha quando libera.
+- "Cliente sem pedido (1 · 1 🔒)" quer dizer 1 liberado e 1 aguardando.
+- O envio automático segue a mesma regra. No modo de teste não há trava.
+- A trava usa o histórico deste computador (pasta "registros"). Não apague essa pasta; ao trocar de computador, leve junto. O dashboard também tira da fila quem já foi chamado.
+
+A coluna **Pedido** mostra o número do pedido que motivou o aviso, para comparar no dashboard. Motivos sem pedido (cadastro, documentos) ficam em branco.

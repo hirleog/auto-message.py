@@ -73,10 +73,98 @@ class Testes(unittest.TestCase):
             vazio = fila.historico_das_execucoes(agora, "09:15", dias=1)
             self.assertEqual(len(vazio), 1)
 
+    def test_historico_com_varios_horarios(self):
+        import json
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as pasta:
+            fila.pasta_do_programa = dados.pasta_do_programa = lambda: Path(pasta)
+            (Path(pasta) / "robo.json").write_text('{"agendado_desde": "2000-01-01"}')
+            agora = datetime(2026, 12, 16, 12, 0)  # quarta-feira, meio-dia
+            (Path(pasta) / "registros").mkdir()
+            (Path(pasta) / "registros" / "execucoes.json").write_text(json.dumps([
+                {"id": "2026-12-16T08:00:01", "dia": "2026-12-16", "hora": "08:00", "resultado": "ok",
+                 "enviados": 5, "conferir": 0, "falhas": 0, "detalhe": ""},
+                {"id": "2026-12-16T10:00:01", "dia": "2026-12-16", "hora": "10:00", "resultado": "nada",
+                 "enviados": 0, "conferir": 0, "falhas": 0, "detalhe": ""}]))
+            hoje = fila.historico_das_execucoes(agora, ["08:00", "09:00", "10:00", "15:00"], dias=1)
+            resultados = sorted((l["hora"], l["resultado"]) for l in hoje)
+            # o 09:00 não tem execução (a das 08:00 é anterior): "não rodou"; o 15:00 ainda não chegou
+            self.assertEqual(resultados, [("08:00", "ok"), ("09:00", "nao_rodou"), ("10:00", "nada"),
+                                          ("15:00", "aguardando")])
+            falhou = fila.historico_das_execucoes(agora, ["08:00", "11:00"], dias=1)
+            self.assertIn(("11:00", "nao_rodou"), [(l["hora"], l["resultado"]) for l in falhou])
+
+    def test_horario_fora_da_faixa_e_nome_das_tarefas(self):
+        self.assertEqual(fila._validar_horario("9:30"), "09:30")
+        for ruim in ("07:59", "20:00", "abc"):
+            with self.assertRaises(RuntimeError):
+                fila._validar_horario(ruim)
+        self.assertEqual(fila._nome_da_tarefa(0, "09:00"), fila.TAREFA)
+        self.assertEqual(fila._nome_da_tarefa(2, "10:30"), fila.TAREFA + "-1030")
+
+    def test_trava_contra_repeticao(self):
+        agora = datetime(2026, 12, 22, 15, 0)
+        def pessoa(numero, motivo):
+            return dados.Contato("", numero, "oi", "cliente", motivo)
+        contatos = [pessoa("1", "cliente_sem_pedido"), pessoa("2", "cliente_sem_pedido"),
+                    pessoa("3", "tutorial_cliente"), pessoa("4", "pedido_sem_proposta")]
+        recebidos = [("1", "fila cliente_sem_pedido", datetime(2026, 12, 22, 9, 0)),
+                     ("3", "fila cliente_sem_pedido", datetime(2026, 12, 22, 9, 0)),  # mesmo dia: nem tutorial
+                     ("4", "video.mp4", datetime(2026, 12, 19, 9, 0)),  # já passaram os 3 dias
+                     ("9", "fila remarketing", datetime(2026, 12, 12, 9, 0))]  # saiu da fila, ainda espera
+        travados, resumo = fila.bloqueios(contatos, recebidos, agora)
+        self.assertEqual(sorted(travados), [0, 2])
+        self.assertEqual(resumo["cliente_sem_pedido"][:2], (1, 2))  # um liberado; 1 e 3 aguardando
+        self.assertEqual(resumo["tutorial_cliente"], (0, 1, datetime(2026, 12, 23)))
+        self.assertEqual(resumo["pedido_sem_proposta"], (1, 0, None))
+        self.assertEqual(resumo["remarketing"], (0, 1, datetime(2027, 1, 11, 9, 0)))
+        self.assertEqual(fila.prazo(datetime(2026, 12, 23), agora), "libera amanhã")
+        self.assertEqual(fila.prazo(datetime(2026, 12, 29, 9, 0), agora), "libera em 7 dias")
+
+    def test_link_sempre_do_site(self):
+        api = "https://api-dash.use-tudu.com.br/r/"
+        site = "https://use-tudu.com.br/r/"
+        self.assertEqual(fila.link_do_site(f"Acesse: {api}c1a-cp"), f"Acesse: {site}c1a-cp")
+        self.assertEqual(fila.link_do_site(f"{api}g39097723"), f"{site}g39097723")
+        longo = f"{site}c1a-cp-82676210-19/eyJh.eyJi.c2ln_-x\n\nSAIR"
+        self.assertEqual(fila.link_do_site(longo), longo)
+        self.assertEqual(fila.link_do_site("https://use-tudu.com.br/"), "https://use-tudu.com.br/")
+
+    def test_niveis_agenda_e_teto(self):
+        from datetime import datetime
+        urgente = dados.Contato("A", "1", situacao="combinou_sem_pagar")
+        normal = dados.Contato("B", "2", situacao="tutorial_cliente")
+        baixa = dados.Contato("C", "3", situacao="remarketing")
+        todos = [baixa, normal, urgente]
+        self.assertEqual(fila.ordenar_por_prioridade(todos), [urgente, normal, baixa])
+        self.assertEqual(fila.filtrar_por_nivel(todos, "urgente"), [urgente])
+        self.assertEqual(fila.filtrar_por_nivel(todos, "todos"), todos)
+        for motivo in fila.MOTIVOS:  # todo motivo tem nível
+            self.assertIn(motivo, fila.NIVEL_DO_MOTIVO)
+        agenda = fila._ler_agenda([{"hora": "13:00", "nivel": "urgente", "max": 8}, {"hora": "9:00", "nivel": "xx"},
+                                   {"lixo": 1}, "texto"])
+        self.assertEqual([(l["hora"], l["nivel"]) for l in agenda], [("09:00", "todos"), ("13:00", "urgente")])
+        self.assertIsNone(fila.linha_da_agenda(datetime(2026, 12, 16, 8, 0), agenda))
+        self.assertEqual(fila.linha_da_agenda(datetime(2026, 12, 16, 13, 0, 5), agenda)["nivel"], "urgente")
+        self.assertEqual(fila.linha_da_agenda(datetime(2026, 12, 16, 12, 59), agenda)["hora"], "09:00")
+        self.assertEqual(sum(l["max"] for l in fila.AGENDA_SUGERIDA), fila.TETO_DIARIO)
+        with tempfile.TemporaryDirectory() as pasta:
+            fila.pasta_do_programa = dados.pasta_do_programa = lambda: Path(pasta)
+            fila.salvar_agenda(fila.AGENDA_SUGERIDA, 40)
+            cfg = fila.configuracao()
+            self.assertEqual((len(cfg["agenda"]), cfg["teto_diario"]), (8, 40))
+            h = dados.Historico(Path(pasta) / "envios.csv")
+            self.assertEqual(h.enviados_hoje(), 0)
+            h.registrar("cliente", urgente, "fila x", "enviado")
+            h.registrar("cliente", normal, "fila x", "não confirmado")
+            h.registrar("cliente", baixa, "fila x", "erro")
+            self.assertEqual(h.enviados_hoje(), 2)
+
     def test_comunidade_config_e_servidor(self):
         import json, threading
         from http.server import BaseHTTPRequestHandler, HTTPServer
         recebidos = []
+        versao = [3]
 
         class Falso(BaseHTTPRequestHandler):
             def _responder(self, corpo):
@@ -85,7 +173,7 @@ class Testes(unittest.TestCase):
                 self.wfile.write(dados_)
 
             def do_GET(self):
-                self._responder({"ligada": self.path.endswith("comunidade"), "itens": [{"id_pedido": "1", "mensagem": "m"}, {"id_pedido": "", "mensagem": "x"}]})
+                self._responder({"ligada": self.path.endswith("comunidade"), "versao": versao[0], "itens": [{"id_pedido": "1", "mensagem": "m"}, {"id_pedido": "", "mensagem": "x"}]})
 
             def do_POST(self):
                 recebidos.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.headers["x-robo-chave"]))
@@ -106,6 +194,8 @@ class Testes(unittest.TestCase):
             fila.salvar_comunidade("Tudu Prestadores", "https://chat.whatsapp.com/x", True)
             self.assertTrue(fila.comunidade_pronta())
             self.assertEqual(fila.buscar_comunidade(fila.configuracao()), [{"id_pedido": "1", "mensagem": "m"}])
+            versao[0] = 2  # servidor antigo, que ainda manda pedido velho: não posta
+            self.assertIsNone(fila.buscar_comunidade(fila.configuracao()))
             fila.devolver_comunidade(fila.configuracao(), "1", "enviado")
             self.assertEqual(recebidos, [("/robo/fila-ativacao/comunidade/resultado", {"itens": [{"id_pedido": "1", "status": "enviado"}]}, "k")])
         servidor.shutdown()
@@ -114,6 +204,8 @@ class Testes(unittest.TestCase):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 9, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 20, 0)))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 20, 10, 0)))  # domingo
+        self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 21, 50), ate=fila.ATE_QUE_HORAS_COMUNIDADE))
+        self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 22, 0), ate=fila.ATE_QUE_HORAS_COMUNIDADE))
 
     def test_colunas_extras(self):
         with tempfile.TemporaryDirectory() as pasta:

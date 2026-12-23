@@ -116,14 +116,16 @@ return [...document.querySelectorAll("#main [data-testid^='conv-msg-']")].slice(
 """
 
 
-# Resultado da busca com o nome exato do grupo (ignora maiúsculas e espaços nas pontas).
+# Resultado da busca com o nome do grupo. O WhatsApp acrescenta emojis ao nome ("Tudü | Parceiros 🛠️"), então
+# a comparação ignora emojis, maiúsculas e espaços: vale o nome igual ou começando com o que foi digitado.
 _JS_ACHAR_GRUPO = """
-const alvo = arguments[0].trim().toLowerCase();
-const achado = [...document.querySelectorAll("#pane-side span[title]")]
-  .find(e => (e.getAttribute('title') || '').trim().toLowerCase() === alvo);
-if (!achado) return false;
-(achado.closest("[role='listitem'],[role='row'],[role='button'],[tabindex]") || achado).click();
-return true;
+const limpar = t => (t || '').normalize('NFC').toLowerCase().replace(/[^\\p{L}\\p{N}| ]/gu, '').replace(/\\s+/g, ' ').trim();
+const alvo = limpar(arguments[0]);
+const titulos = [...document.querySelectorAll("#pane-side span[title]")];
+const achado = titulos.find(e => limpar(e.getAttribute('title')) === alvo)
+  || titulos.find(e => limpar(e.getAttribute('title')).startsWith(alvo));
+if (!achado) return null;
+return achado.closest("[role='listitem'],[role='row'],[role='button'],[tabindex]") || achado;
 """
 
 _JS_TITULO_DA_CONVERSA = """
@@ -226,11 +228,20 @@ class WhatsApp:
         self.navegador.get("https://web.whatsapp.com/")
         self._esperar(lambda: self._achar("logado"), 60, "O WhatsApp Web não carregou.")
         busca = self._esperar(lambda: self._achar("busca"), 20, "Não achei a caixa de busca do WhatsApp.")
-        busca.click()
+        try:
+            busca.click()
+        except WebDriverException:  # balão de novidade do WhatsApp por cima da busca
+            self.navegador.execute_script("arguments[0].focus();", busca)
         busca.send_keys(nome)
         self.avisar(f'Procurando "{nome}"...')
-        self._esperar(lambda: self.navegador.execute_script(_JS_ACHAR_GRUPO, nome), 20,
-                      f'Não achei "{nome}" na busca. Confira o nome da comunidade e se o número participa dela.')
+        resultado = self._esperar(lambda: self.navegador.execute_script(_JS_ACHAR_GRUPO, nome), 20,
+                                  f'Não achei "{nome}" na busca. Confira o nome da comunidade e se o número participa dela.')
+        time.sleep(1)  # a lista ainda está se atualizando; o clique vale só depois que ela assenta
+        resultado = self.navegador.execute_script(_JS_ACHAR_GRUPO, nome) or resultado
+        try:
+            resultado.click()  # clique de verdade: o clique por script nem sempre abre a conversa
+        except WebDriverException:
+            self.navegador.execute_script("arguments[0].click();", resultado)
         titulo = self._esperar(lambda: self.navegador.execute_script(_JS_TITULO_DA_CONVERSA), 15,
                                f'Achei "{nome}", mas a conversa não abriu (pode ter aberto só a página da comunidade).')
         return titulo

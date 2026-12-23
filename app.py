@@ -4,6 +4,7 @@ import os
 import queue
 import subprocess
 import sys
+import time
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +24,7 @@ LIMITE_VIDEO_MB = 64
 IMAGENS = (".jpg", ".jpeg", ".png")
 TIPOS_DE_ANEXO = [("Imagem, vídeo ou PDF", "*.mp4 *.jpg *.jpeg *.png *.pdf"), ("Todos os arquivos", "*.*")]
 MOTIVOS_DE_CLIENTE = {"combinou_sem_pagar", "valor_sem_resposta", "pergunta_sem_resposta", "proposta_sem_resposta",
-                      "tutorial_cliente", "pedido_sem_proposta",
+                      "tutorial_cliente",
                       "cliente_sem_pedido", "remarketing"}
 ABA_FILA, ABA_MANUAL = "Fila do dia", "Envio manual"
 COR_FILA = "#f80e6e"
@@ -53,12 +54,12 @@ def faixa_gradiente(largura=2560, altura=60) -> Image.Image:
 
 
 class App(ctk.CTk):
-    def __init__(self, automatico=False):
+    def __init__(self, automatico=False, so_comunidade=False):
         super().__init__(fg_color=FUNDO)
         self.automatico = automatico  # aberto pelo agendamento do Windows: envia sem perguntar e fecha
         ctk.set_appearance_mode("light")
         self.title("Disparador Tudü")
-        self.geometry("1040x640")
+        self.geometry("1120x760")
         self.minsize(900, 560)
         self.after(200, lambda: self.state("zoomed"))
 
@@ -77,6 +78,9 @@ class App(ctk.CTk):
         self.comunidade_feita = False  # no envio automático, a comunidade vem depois da fila
         self.ultimo_problema = ""
         self.desmarcados = set()  # posições da fila que o usuário desmarcou
+        self.travados = {}  # posição da fila -> quando a pessoa volta a poder receber
+        self.motivos_travados = {}  # motivo travado -> se estava marcado antes da trava
+        self.fila_carregada = False
         self.resultados = {}  # posição da fila -> o que aconteceu no envio
         self.buscando = False
         self.aba = ABA_FILA
@@ -102,7 +106,9 @@ class App(ctk.CTk):
         self._mostrar_ultimo()
         if not automatico and fila_do_dia.estado_da_chave() == "salva":
             self._avisar_dashboard()
-        if automatico:
+        if so_comunidade:
+            self.after(1500, self._rodar_comunidade)
+        elif automatico:
             self.after(1500, self._rodar_automatico)
         elif fila_do_dia.estado_da_chave() == "salva":
             self.after(600, self._atualizar_fila)
@@ -152,7 +158,8 @@ class App(ctk.CTk):
         self.abas.set(ABA_FILA)
         self.abas.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         self.travaveis.append(self.abas)
-        self.painel_fila = ctk.CTkFrame(esquerda, fg_color="transparent")
+        # A coluna rola: em janela baixa a lista de pessoas mantém altura própria e o envio automático fica logo abaixo.
+        self.painel_fila = ctk.CTkScrollableFrame(esquerda, fg_color="transparent")
         self._montar_fila(self.painel_fila)
         passos = ctk.CTkScrollableFrame(esquerda, fg_color="transparent")
         self.painel_manual = passos
@@ -254,6 +261,7 @@ class App(ctk.CTk):
         self.pular.select()
         self.pular.pack(side="left")
         self.limite = ctk.CTkEntry(opcoes, width=56, height=28, corner_radius=8, border_color=BORDA)
+        self.limite.bind("<KeyRelease>", lambda _: self._pintar())
         self.limite.insert(0, "50")
         self.limite.pack(side="right")
         ctk.CTkLabel(opcoes, text="Máximo desta vez", font=self.fonte(12), text_color=TINTA).pack(
@@ -269,9 +277,14 @@ class App(ctk.CTk):
                                          command=self._parar)
         self.botao_parar.pack(side="left", padx=(8, 0))
 
-        self.barra = ctk.CTkProgressBar(lado, height=8, fg_color=BORDA)
+        quadro_barra = ctk.CTkFrame(lado, fg_color="transparent")
+        quadro_barra.grid(row=3, column=0, sticky="ew", pady=(6, 6))
+        self.info_pendentes = ctk.CTkLabel(quadro_barra, text="", font=self.fonte(12, titulo=True), text_color=TINTA,
+                                           anchor="w", justify="left", wraplength=520)
+        self.info_pendentes.pack(fill="x", pady=(0, 4))
+        self.barra = ctk.CTkProgressBar(quadro_barra, height=8, fg_color=BORDA)
         self.barra.set(0)
-        self.barra.grid(row=3, column=0, sticky="ew", pady=6)
+        self.barra.pack(fill="x")
         self.log = ctk.CTkTextbox(lado, height=60, corner_radius=14, border_width=1, border_color=BORDA, fg_color=CARTAO,
                                   text_color=SUAVE, wrap="word", font=self.fonte(12))
         self.log.grid(row=4, column=0, sticky="nsew")
@@ -307,10 +320,10 @@ class App(ctk.CTk):
         estilo.configure("Fila.Treeview.Heading", background=CARTAO, foreground=SUAVE, relief="flat",
                          font=("Segoe UI Semibold", -int(12 * escala)))
         estilo.map("Fila.Treeview", background=[("selected", "#fde7f1")], foreground=[("selected", TINTA)])
-        self.tabela = ttk.Treeview(caixa, columns=("marca", "nome", "telefone", "motivo", "envio"), show="headings",
-                                   style="Fila.Treeview", selectmode="browse", height=4)
-        for coluna, titulo, largura in (("marca", "", 36), ("nome", "Nome", 110), ("telefone", "Telefone", 130),
-                                        ("motivo", "Motivo", 200), ("envio", "Envio", 90)):
+        self.tabela = ttk.Treeview(caixa, columns=("marca", "nome", "telefone", "pedido", "motivo", "envio"), show="headings",
+                                   style="Fila.Treeview", selectmode="browse", height=10)
+        for coluna, titulo, largura in (("marca", "", 36), ("nome", "Nome", 100), ("telefone", "Telefone", 120),
+                                        ("pedido", "Pedido", 90), ("motivo", "Motivo", 180), ("envio", "Envio", 100)):
             self.tabela.heading(coluna, text=titulo, anchor="w")
             self.tabela.column(coluna, width=int(largura * escala), minwidth=int((36 if coluna == "marca" else 60) * escala),
                                stretch=coluna != "marca", anchor="w")
@@ -328,14 +341,23 @@ class App(ctk.CTk):
         cartao.grid(row=3, column=0, sticky="ew", pady=(10, 0))
         linha = ctk.CTkFrame(cartao, fg_color="transparent")
         linha.pack(fill="x", padx=18, pady=(14, 4))
-        ctk.CTkLabel(linha, text="Envio automático, todo dia às", font=self.fonte(14, titulo=True),
+        ctk.CTkLabel(linha, text="Envio automático, todo dia", font=self.fonte(14, titulo=True),
                      text_color=TINTA).pack(side="left")
-        self.horario = ctk.CTkEntry(linha, width=66, height=34, corner_radius=10, border_color=BORDA)
-        self.horario.insert(0, "09:00")
-        self.horario.pack(side="left", padx=8)
-        self._botao(linha, "Agendar", self._agendar, width=90, height=34).pack(side="left")
+        self._botao(linha, "Agendar", self._agendar, width=90, height=34).pack(side="left", padx=(12, 0))
         self.botao_cancelar = self._botao(linha, "Cancelar", self._cancelar_agendamento, width=90, height=34,
                                           text_color=PERIGO)
+        self._botao(linha, "+ Horário", self._adicionar_horario, width=90, height=34).pack(side="left", padx=(8, 0))
+        self._botao(linha, "Usar sugestão", self._usar_sugestao, width=120, height=34).pack(side="left", padx=(8, 0))
+        self.quadro_horarios = ctk.CTkFrame(cartao, fg_color="transparent")
+        self.quadro_horarios.pack(fill="x", padx=18, pady=(2, 0))
+        self.linhas = []  # um dicionário por horário: quadro, hora, nivel, maximo
+        linha = ctk.CTkFrame(cartao, fg_color="transparent")
+        linha.pack(fill="x", padx=18, pady=(2, 4))
+        ctk.CTkLabel(linha, text="Máximo de mensagens por dia neste número:", font=self.fonte(12),
+                     text_color=TINTA).pack(side="left")
+        self.teto = ctk.CTkEntry(linha, width=56, height=30, corner_radius=10, border_color=BORDA)
+        self.teto.insert(0, str(fila_do_dia.TETO_DIARIO))
+        self.teto.pack(side="left", padx=8)
         self.info_agenda = ctk.CTkLabel(cartao, text="", font=self.fonte(12), anchor="w", justify="left",
                                         wraplength=480)
         self.info_agenda.pack(fill="x", padx=18)
@@ -389,12 +411,18 @@ class App(ctk.CTk):
                                         text_color=SUAVE, anchor="w", justify="left", wraplength=230)
         self.info_anexos.pack(side="left", padx=4)
 
+    def _todos_marcados(self) -> bool:
+        return all(caixa.get() for s, caixa in self.filtros.items() if s not in self.motivos_travados)
+
     def _alternar_todos(self):
-        todos = all(caixa.get() for caixa in self.filtros.values())
+        todos = self._todos_marcados()
         self._marcar_motivos(lambda s: not todos)
 
     def _marcar_motivos(self, filtro):
         for situacao, caixa in self.filtros.items():
+            if situacao in self.motivos_travados:  # travado não se marca; só guarda a escolha para depois
+                self.motivos_travados[situacao] = bool(filtro(situacao))
+                continue
             caixa.select() if filtro(situacao) else caixa.deselect()
         self.desmarcados.clear()
         self._preencher_tabela()
@@ -427,36 +455,62 @@ class App(ctk.CTk):
         self._mostrar_anexos()
         self._atualizar_previa()
 
-    def _mostrar_anexos(self):
+    def _aplicar_travas(self):
+        """Motivo sem ninguém liberado fica desmarcado e desabilitado, com o prazo para voltar."""
+        if not self.fila_carregada:  # sem a fila não dá para saber quem está liberado
+            return
+        agora = datetime.now()
+        # No modo de teste (homologação) não há intervalo entre avisos.
+        recebidos = [] if self.fila_de_teste else self.historico.recebidos()
+        self.travados, resumo = fila_do_dia.bloqueios(self.contatos_fila, recebidos, agora)
         for situacao, caixa in self.filtros.items():
-            total = sum(1 for c in self.contatos_fila if c.situacao == situacao)
+            liberados, aguardando, proxima = resumo[situacao]
+            travar = aguardando > 0 and liberados == 0
+            nome = fila_do_dia.MOTIVOS[situacao]
             clipe = " 📎" if situacao in self.anexos else ""
-            caixa.configure(text=f"{fila_do_dia.MOTIVOS[situacao]} ({total}){clipe}")
+            if travar:
+                if situacao not in self.motivos_travados:
+                    self.motivos_travados[situacao] = bool(caixa.get())
+                caixa.deselect()
+                texto = f"{nome}{clipe}\n🔒 {fila_do_dia.prazo(proxima, agora)}"
+            else:
+                if self.motivos_travados.pop(situacao, False):
+                    caixa.select()
+                espera = f" · {aguardando} 🔒" if aguardando else ""
+                texto = f"{nome} ({liberados}{espera}){clipe}"
+            caixa.configure(text=texto, state="disabled" if travar or self.ocupado else "normal")
+
+    def _mostrar_anexos(self):
+        self._aplicar_travas()
         nomes = sorted({n.removeprefix("anexo-") for n in self.anexos.values()})
         self.info_anexos.configure(text=f"📎 {', '.join(nomes)}" if nomes else "Opcional: imagem, vídeo ou PDF.",
                                    text_color=SUCESSO if nomes else SUAVE)
 
     def _motivos_marcados(self):
-        """None quando todos estão marcados."""
-        marcados = [s for s, caixa in self.filtros.items() if caixa.get()]
+        """None quando todos estão marcados. Motivo travado conta pela escolha feita antes da trava."""
+        marcados = [s for s, caixa in self.filtros.items() if self.motivos_travados.get(s, caixa.get())]
         return None if len(marcados) == len(self.filtros) else marcados
 
     def _visiveis(self) -> list:
         return [i for i, c in enumerate(self.contatos_fila)
-                if c.situacao not in self.filtros or self.filtros[c.situacao].get()]
+                if c.situacao not in self.filtros
+                or self.motivos_travados.get(c.situacao, self.filtros[c.situacao].get())]
 
     def _marcados(self) -> list:
         return [fila_do_dia.com_anexo(self.contatos_fila[i], self.anexos)
-                for i in self._visiveis() if i not in self.desmarcados]
+                for i in self._visiveis() if i not in self.desmarcados and i not in self.travados]
 
     def _preencher_tabela(self):
         self.tabela.delete(*self.tabela.get_children())
+        agora = datetime.now()
         visiveis = self._visiveis()
         for i in visiveis:
             c = self.contatos_fila[i]
             self.tabela.insert("", "end", iid=str(i), values=(
-                "☐" if i in self.desmarcados else "☑", c.nome or "Sem nome", dados.formatar_para_tela(c.numero),
-                c.rotulo or c.situacao, self.resultados.get(i, "")))
+                "🔒" if i in self.travados else "☐" if i in self.desmarcados else "☑",
+                c.nome or "Sem nome", dados.formatar_para_tela(c.numero),
+                f"#{c.pedido}" if c.pedido else "", c.rotulo or c.situacao,
+                self.resultados.get(i) or (fila_do_dia.prazo(self.travados[i], agora) if i in self.travados else "")))
         if visiveis:
             self.vazio.place_forget()
             self.tabela.selection_set(str(visiveis[0]))
@@ -464,7 +518,7 @@ class App(ctk.CTk):
             self._avisar_vazio("Ninguém com os motivos marcados." if self.contatos_fila else "Ninguém para chamar agora.")
         self.botao_enviar.configure(text=self._texto_do_botao())
         self.botao_todos.configure(
-            text="Desmarcar todos" if all(c.get() for c in self.filtros.values()) else "Marcar todos")
+            text="Desmarcar todos" if self._todos_marcados() else "Marcar todos")
         self._atualizar_previa()
 
     def _clicou_na_tabela(self, evento):
@@ -473,7 +527,7 @@ class App(ctk.CTk):
             self._alternar(linha)
 
     def _alternar(self, linha):
-        if self.ocupado:
+        if self.ocupado or int(linha) in self.travados:
             return
         self.desmarcados ^= {int(linha)}
         self.tabela.set(linha, "marca", "☐" if int(linha) in self.desmarcados else "☑")
@@ -506,7 +560,24 @@ class App(ctk.CTk):
         if self.aba == ABA_MANUAL:
             return "Enviar para a lista"
         total = len(self._marcados())
+        self._mostrar_pendentes(total)
         return f"Enviar selecionados ({total})" if total else "Nada selecionado"
+
+    def _mostrar_pendentes(self, total: int):
+        """Antes do envio: quantas mensagens estão marcadas e quantas saem desta vez (o máximo vale por envio)."""
+        if self.ocupado:
+            return
+        if self.aba != ABA_FILA or not total:
+            self.info_pendentes.configure(text="")
+            return
+        try:
+            maximo = int(self.limite.get())
+        except (ValueError, AttributeError):
+            maximo = 0
+        saem = min(total, maximo) if maximo > 0 else total
+        resto = total - saem
+        texto = f"Pendentes de envio: {total}  ·  saem agora: {saem}"
+        self.info_pendentes.configure(text=texto + (f"  ·  ficam para depois: {resto}" if resto else ""))
 
     def _selecionado(self):
         marcado = self.tabela.selection()
@@ -677,6 +748,7 @@ class App(ctk.CTk):
 
     def _aplicar_fila(self, contatos, teste):
         self.contatos_fila, self.fila_de_teste = contatos, teste
+        self.fila_carregada = True
         self.desmarcados, self.resultados = set(), {}
         self._mostrar_anexos()
         clientes = sum(1 for c in contatos if c.publico == "cliente")
@@ -699,21 +771,98 @@ class App(ctk.CTk):
                     self.tabela.set(str(i), "envio", self.resultados[i])
                     self.tabela.see(str(i))
 
+    def _adicionar_horario(self, hora: str = "", nivel: str = "todos", maximo=""):
+        """Mais um horário do dia, com o nível de prioridade e o máximo daquele lote. Só vale depois de Agendar."""
+        if len(self.linhas) >= 12:
+            return
+        quadro = ctk.CTkFrame(self.quadro_horarios, fg_color="transparent")
+        quadro.pack(fill="x", pady=(0, 4))
+        campo = ctk.CTkEntry(quadro, width=62, height=30, corner_radius=10, border_color=BORDA)
+        campo.insert(0, hora)
+        campo.pack(side="left")
+        escolha = ctk.StringVar(value=fila_do_dia.NIVEIS.get(nivel, fila_do_dia.NIVEIS["todos"]))
+        ctk.CTkOptionMenu(quadro, values=list(fila_do_dia.NIVEIS.values()), variable=escolha, width=160, height=30,
+                          corner_radius=10, fg_color=BORDA, button_color=BORDA, button_hover_color="#cbd5e1",
+                          text_color=TINTA, dropdown_text_color=TINTA).pack(side="left", padx=6)
+        ctk.CTkLabel(quadro, text="até", font=self.fonte(12), text_color=SUAVE).pack(side="left")
+        maxi = ctk.CTkEntry(quadro, width=48, height=30, corner_radius=10, border_color=BORDA,
+                            placeholder_text="máx.")
+        if maximo:
+            maxi.insert(0, str(maximo))
+        maxi.pack(side="left", padx=6)
+        ctk.CTkLabel(quadro, text="mensagens", font=self.fonte(12), text_color=SUAVE).pack(side="left")
+        item = {"quadro": quadro, "hora": campo, "nivel": escolha, "maximo": maxi}
+        ctk.CTkButton(quadro, text="✕", width=26, height=30, fg_color="transparent", hover_color=BORDA,
+                      text_color=PERIGO, command=lambda: self._tirar_horario(item)).pack(side="left", padx=(6, 0))
+        self.linhas.append(item)
+        if not hora:
+            campo.focus_set()
+
+    def _tirar_horario(self, item):
+        item["quadro"].destroy()
+        self.linhas.remove(item)
+
+    def _limpar_horarios(self):
+        for item in self.linhas:
+            item["quadro"].destroy()
+        self.linhas = []
+
+    def _agenda_digitada(self) -> list:
+        """Linhas preenchidas: [{hora, nivel, max}]. Máximo vazio vale o "Máximo desta vez"."""
+        por_nome = {nome: chave for chave, nome in fila_do_dia.NIVEIS.items()}
+        agenda = []
+        for item in self.linhas:
+            hora = item["hora"].get().strip()
+            if not hora:
+                continue
+            texto = item["maximo"].get().strip()
+            if texto and (not texto.isdigit() or int(texto) < 1):
+                raise RuntimeError(f"O máximo do horário {hora} precisa ser um número maior que zero (ou fique vazio).")
+            agenda.append({"hora": hora, "nivel": por_nome.get(item["nivel"].get(), "todos"),
+                           "max": int(texto) if texto else 0})
+        return agenda
+
+    def _usar_sugestao(self):
+        """Preenche uma agenda em lotes pequenos ao longo do dia. Só vale depois de clicar em Agendar."""
+        self._limpar_horarios()
+        for l in fila_do_dia.AGENDA_SUGERIDA:
+            self._adicionar_horario(l["hora"], l["nivel"], l["max"])
+        self.teto.delete(0, "end")
+        self.teto.insert(0, str(fila_do_dia.TETO_DIARIO))
+        self.info_agenda.configure(
+            text="Sugestão carregada: 8 lotes pequenos ao longo do dia, sempre na ordem de prioridade, até zerar a fila ou "
+                 "chegar ao máximo do dia. Ajuste se quiser e clique em Agendar para valer.",
+            text_color=AVISO)
+
     def _mostrar_agendamento(self):
-        hora = fila_do_dia.horario_agendado()
-        if hora:
-            self.horario.delete(0, "end")
-            self.horario.insert(0, hora)
-            try:
-                motivos = fila_do_dia.configuracao()["motivos"]
-            except RuntimeError:
-                motivos = None
+        horas = fila_do_dia.horarios_agendados()
+        try:
+            cfg = fila_do_dia.configuracao()
+            agenda = {l["hora"]: l for l in cfg["agenda"]}
+            motivos = cfg["motivos"]
+            self.teto.delete(0, "end")
+            self.teto.insert(0, str(cfg["teto_diario"]))
+        except RuntimeError:
+            agenda, motivos = {}, None
+        if horas:
+            self._limpar_horarios()
+            for h in horas:
+                l = agenda.get(h, {})
+                self._adicionar_horario(h, l.get("nivel", "todos"), l.get("max") or "")
             quais = "todos os motivos" if motivos is None else ", ".join(
                 fila_do_dia.MOTIVOS.get(m, m) for m in motivos)
-            self.info_agenda.configure(text=f"✔ Agendado para as {hora}, enviando {quais}. Deixe o computador ligado "
-                                            "e este programa fechado nesse horário.", text_color=SUCESSO)
+            partes = []
+            for h in horas:
+                l = agenda.get(h)
+                partes.append(f"{h} ({fila_do_dia.NIVEIS[l['nivel']].lower()}" + (f", até {l['max']}" if l["max"] else "")
+                              + ")" if l else h)
+            self.info_agenda.configure(text=f"✔ Agendado: {'; '.join(partes)}. Motivos marcados: {quais}. Quem já "
+                                            "recebeu o aviso não recebe de novo. Deixe o computador ligado e este "
+                                            "programa fechado nesses horários.", text_color=SUCESSO)
             self.botao_cancelar.pack(side="left", padx=8)
         else:
+            if not self.linhas:
+                self._adicionar_horario("09:00")
             self.info_agenda.configure(text="Ainda não agendado: a fila só é enviada quando você clicar no botão.",
                                        text_color=SUAVE)
             self.botao_cancelar.pack_forget()
@@ -734,7 +883,7 @@ class App(ctk.CTk):
             self._escrever(f"O painel não recebeu o resultado deste disparo: {erro}", AVISO)
 
     def _historico(self) -> list:
-        return fila_do_dia.historico_das_execucoes(datetime.now(), fila_do_dia.horario_agendado())
+        return fila_do_dia.historico_das_execucoes(datetime.now(), fila_do_dia.horarios_agendados())
 
     def _mostrar_ultimo(self):
         """Resumo do envio automático mais recente. Atualiza a cada minuto, sem travar a tela."""
@@ -791,7 +940,7 @@ class App(ctk.CTk):
         com = fila_do_dia.configuracao()["comunidade"]
         janela = ctk.CTkToplevel(self)
         janela.title("Comunidade de prestadores")
-        janela.geometry("560x400")
+        janela.geometry("560x540")
         janela.configure(fg_color=FUNDO)
         janela.after(200, janela.lift)
         ctk.CTkLabel(janela, text="Novos pedidos na comunidade do WhatsApp", font=self.fonte(15, titulo=True),
@@ -842,6 +991,41 @@ class App(ctk.CTk):
                 self.tarefas.put(("comunidade",))
                 resposta.configure(text="Enviando. Acompanhe pelo registro do programa.", text_color=SUAVE)
 
+        def situacao_da_tarefa():
+            ligada_no_windows = fila_do_dia.comunidade_agendada()
+            estado.configure(text="✔ Conferindo pedidos novos a cada 10 minutos, das 8h às 22h." if ligada_no_windows
+                             else "A conferência a cada 10 minutos está desligada.",
+                             text_color=SUCESSO if ligada_no_windows else SUAVE)
+
+        def ligar_tarefa():
+            if not nome.get().strip():
+                resposta.configure(text="Escreva o nome da comunidade.", text_color=AVISO)
+                return
+            ligada.select()
+            salvar()
+            try:
+                fila_do_dia.agendar_comunidade()
+            except Exception as erro:
+                resposta.configure(text=str(erro), text_color=PERIGO)
+                return
+            situacao_da_tarefa()
+
+        def desligar_tarefa():
+            try:
+                fila_do_dia.cancelar_comunidade()
+            except Exception as erro:
+                resposta.configure(text=str(erro), text_color=PERIGO)
+                return
+            situacao_da_tarefa()
+
+        tarefa = ctk.CTkFrame(janela, fg_color="transparent")
+        tarefa.pack(fill="x", padx=18, pady=(14, 0))
+        self._botao(tarefa, "Ligar a cada 10 min", ligar_tarefa, height=32, width=160).pack(side="left")
+        self._botao(tarefa, "Desligar", desligar_tarefa, height=32, width=90).pack(side="left", padx=8)
+        estado = ctk.CTkLabel(janela, text="", font=self.fonte(12), anchor="w", justify="left", wraplength=520)
+        estado.pack(fill="x", padx=18, pady=(4, 0))
+        situacao_da_tarefa()
+
         botoes = ctk.CTkFrame(janela, fg_color="transparent")
         botoes.pack(fill="x", padx=18, pady=(14, 4))
         self._botao(botoes, "Salvar", salvar, height=32, width=90).pack(side="left")
@@ -870,14 +1054,20 @@ class App(ctk.CTk):
             messagebox.showwarning("Nenhum motivo", "Marque ao menos um motivo para o envio automático.")
             return
         try:
+            agenda = self._agenda_digitada()
+            texto_teto = self.teto.get().strip()
+            if not texto_teto.isdigit() or int(texto_teto) < 1:
+                raise RuntimeError("O máximo por dia precisa ser um número maior que zero.")
             fila_do_dia.salvar_motivos(motivos)
-            fila_do_dia.agendar(self.horario.get().strip())
+            fila_do_dia.agendar_varios([l["hora"] for l in agenda])
+            fila_do_dia.salvar_agenda(agenda, int(texto_teto))
         except Exception as erro:
             messagebox.showerror("Não agendou", str(erro))
             return
         self._mostrar_agendamento()
         self._avisar_dashboard()
-        self._escrever(f"Agendado: todo dia às {self.horario.get().strip()} o robô busca a fila e envia.", SUCESSO)
+        self._escrever(f"Agendado: todo dia às {', '.join(fila_do_dia.horarios_agendados())}, no máximo "
+                       f"{int(texto_teto)} mensagens por dia.", SUCESSO)
 
     def _cancelar_agendamento(self):
         try:
@@ -892,8 +1082,14 @@ class App(ctk.CTk):
     def _sem_chamados_recentes(self, contatos):
         if self.fila_de_teste:
             return list(contatos)
-        recentes = self.historico.chamados_desde(fila_do_dia.DIAS_ENTRE_CONTATOS)
-        return [c for c in contatos if c.numero not in recentes]
+        travados, _ = fila_do_dia.bloqueios(contatos, self.historico.recebidos(), datetime.now())
+        return [c for i, c in enumerate(contatos) if i not in travados]
+
+    def _rodar_comunidade(self):
+        """Só os pedidos novos para a comunidade; fecha em seguida, sem contar como disparo da fila."""
+        self._escrever(f"Comunidade: conferindo pedidos novos ({datetime.now():%H:%M}).")
+        if not self._comunidade_depois():
+            self._sair()
 
     def _rodar_automatico(self):
         """Sem ninguém na frente: nada de janelas de pergunta; tudo vai para o log do dia."""
@@ -913,9 +1109,24 @@ class App(ctk.CTk):
                 self._aplicar_fila(*fila_do_dia.buscar(cfg))
                 escolhidos = [fila_do_dia.com_anexo(c, self.anexos)
                               for c in fila_do_dia.filtrar_por_motivo(self.contatos_fila, cfg["motivos"])]
-                lote = self._sem_chamados_recentes(escolhidos)[:cfg["limite"]]
-                if not lote:
-                    self._escrever("Ninguém novo para chamar hoje.", SUCESSO)
+                linha = fila_do_dia.linha_da_agenda(datetime.now(), cfg["agenda"])
+                maximo = cfg["limite"]
+                if linha:
+                    escolhidos = fila_do_dia.filtrar_por_nivel(escolhidos, linha["nivel"])
+                    maximo = linha["max"] or maximo
+                    self._escrever(f"Horário das {linha['hora']}: {fila_do_dia.NIVEIS[linha['nivel']].lower()}, "
+                                   f"até {maximo} mensagens.")
+                restante = cfg["teto_diario"] - self.historico.enviados_hoje()
+                if restante <= 0:
+                    self._escrever(f"Teto de {cfg['teto_diario']} mensagens por dia atingido. Nada enviado agora.", AVISO)
+                    motivo = ("nada", f"Teto diário de {cfg['teto_diario']} mensagens atingido.")
+                else:
+                    candidatos = self._sem_chamados_recentes(fila_do_dia.ordenar_por_prioridade(escolhidos))
+                    lote = candidatos[:min(maximo, restante)]
+                    self._escrever(f"{len(candidatos)} na fila deste horário; saem {len(lote)} "
+                                   f"(máximo {maximo}, faltam {restante} para o teto de hoje).", SUAVE)
+                    if not lote:
+                        self._escrever("Ninguém novo para chamar neste horário.", SUCESSO)
         except Exception as erro:
             self._escrever(str(erro), PERIGO)
             motivo = ("erro", str(erro))
@@ -1019,6 +1230,17 @@ class App(ctk.CTk):
             messagebox.showinfo("Nada a enviar", "Todos os selecionados já foram chamados nos últimos dias.")
             return
         lote = pendentes[:limite]
+        try:
+            teto = fila_do_dia.configuracao()["teto_diario"]
+        except RuntimeError:
+            teto = fila_do_dia.TETO_DIARIO
+        hoje = self.historico.enviados_hoje()
+        if hoje + len(lote) > teto and not messagebox.askyesno(
+                "Passa do máximo do dia",
+                f"Hoje já saíram {hoje} mensagens e o máximo por dia é {teto}.\nEste envio ({len(lote)}) passa "
+                f"{hoje + len(lote) - teto} do máximo. Muito volume de uma vez aumenta o risco de bloqueio do número.\n\n"
+                "Enviar mesmo assim?"):
+            return
         if messagebox.askyesno("Confirmar envio", f"Enviar agora para {len(lote)} pessoa(s) selecionada(s)?"
                                + ("\nModo de teste ligado." if self.fila_de_teste else "")):
             self._iniciar(lote, teste=False, texto="", video=None)
@@ -1063,6 +1285,7 @@ class App(ctk.CTk):
         self.parar.clear()
         self._travar(True)
         self.barra.set(0)
+        self.info_pendentes.configure(text=f"Pendentes de envio: {len(lote)}  ·  enviadas: 0")
         # Copia o que está na tela: o envio não muda se alguém mexer depois. A fila do dia vai sem texto nem anexo da tela.
         texto = self._texto() if texto is None else texto
         video = self.video if video == "" else video
@@ -1099,7 +1322,7 @@ class App(ctk.CTk):
         cfg = fila_do_dia.configuracao()
         if not fila_do_dia.comunidade_pronta(cfg):
             return
-        if not fila_do_dia.dentro_do_horario():
+        if not fila_do_dia.dentro_do_horario(ate=fila_do_dia.ATE_QUE_HORAS_COMUNIDADE):
             self.fila.put(("log", "Comunidade: fora do horário de envio. Fica para a próxima.", AVISO))
             return
         pedidos = fila_do_dia.buscar_comunidade(cfg)
@@ -1111,6 +1334,8 @@ class App(ctk.CTk):
             return
         com = cfg["comunidade"]
         self.zap.abrir()
+        # Se o grupo não abre, o problema é da tela e não do pedido: para aqui, sem contar falha em nenhum.
+        self.zap.abrir_grupo(com["nome"], com["link"])
         enviados = erros = 0
         pausas = []
         for posicao, pedido in enumerate(pedidos, start=1):
@@ -1146,7 +1371,7 @@ class App(ctk.CTk):
 
     def _disparar(self, lote, teste, publico, texto, video):
         self.zap.abrir()
-        enviados = falhas = seguidas = 0
+        enviados = falhas = seguidas = problemas = 0
         pausas = []
         for posicao, contato in enumerate(lote, start=1):
             if self.parar.is_set():
@@ -1196,17 +1421,22 @@ class App(ctk.CTk):
                 self.fila.put(("log", f"Enviado para {rotulo}", SUCESSO))
             elif status == "não confirmado":
                 seguidas += 1
+                problemas += 1
                 self.fila.put(("log", f"Não deu para confirmar {rotulo}. Confira no WhatsApp.", AVISO))
             else:
                 falhas += 1
                 seguidas = seguidas + 1 if status == "erro" else 0
+                problemas += status == "erro"
                 self.fila.put(("log", f"Falhou {rotulo}: {detalhe or status}", PERIGO))
-            self.fila.put(("barra", posicao / len(lote)))
+            self.fila.put(("barra", posicao / len(lote), posicao, len(lote), enviados, falhas))
 
             if not self.zap.aberto():
                 raise RuntimeError("A janela do Chrome foi fechada.")
             if seguidas >= 3:
                 raise RuntimeError("Parei após 3 problemas seguidos. O WhatsApp pode ter mudado o layout.")
+            if posicao >= 6 and problemas / posicao >= 0.5:
+                raise RuntimeError(f"Parei: {problemas} de {posicao} envios deram problema. Pode ser bloqueio ou "
+                                   "restrição do número. Confira o WhatsApp antes de continuar.")
             if posicao < len(lote):
                 pausa = dados.proxima_pausa(pausas)
                 pausas.append(pausa)
@@ -1227,6 +1457,9 @@ class App(ctk.CTk):
         for item in self.travaveis:
             item.configure(state="disabled" if ocupado else "normal")
         self.botao_parar.configure(state="normal" if ocupado else "disabled")
+        if not ocupado and self.fila_carregada:  # o laço acima reabilita tudo: refaz as travas com o que acabou de sair
+            self._aplicar_travas()
+            self._preencher_tabela()
         self.botao_teste.configure(text="Enviando..." if ocupado else "Enviar teste")
         self.botao_enviar.configure(text=self._texto_do_botao())
 
@@ -1261,6 +1494,10 @@ class App(ctk.CTk):
                     self._avisar_vazio(item[1])
             elif item[0] == "barra":
                 self.barra.set(item[1])
+                feitas, total, enviadas, falhas = item[2], item[3], item[4], item[5]
+                self.info_pendentes.configure(
+                    text=f"Pendentes de envio: {total - feitas}  ·  processadas {feitas} de {total}  ·  "
+                         f"enviadas {enviadas}  ·  a conferir {feitas - enviadas - falhas}  ·  falhas {falhas}")
             elif item[0] == "fim":
                 self._travar(False)
                 self._escrever("Pronto. Já pode enviar de novo.", SUAVE)
@@ -1303,8 +1540,19 @@ def autoteste():
 def main():
     if "--autoteste" in sys.argv:
         return autoteste()
+    lote, comunidade = "--fila-do-dia" in sys.argv, "--comunidade" in sys.argv
+    ocupado = fila_do_dia.ja_tem_outro_aberto()
+    for _ in range(40):  # um lote espera até 10 min a postagem da comunidade (ou o lote anterior) terminar
+        if not (ocupado and lote):
+            break
+        time.sleep(15)
+        ocupado = fila_do_dia.ja_tem_outro_aberto()
+    if ocupado and (lote or comunidade):
+        return  # sem brigar pelo Chrome: fica para a próxima
+    if comunidade and not fila_do_dia.ha_pedido_para_a_comunidade():
+        return
     try:
-        App(automatico="--fila-do-dia" in sys.argv).mainloop()
+        App(automatico=lote or comunidade, so_comunidade=comunidade).mainloop()
     except ValueError as erro:
         messagebox.showerror("Disparador Tudü", str(erro))
 
