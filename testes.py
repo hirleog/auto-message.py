@@ -123,9 +123,11 @@ class Testes(unittest.TestCase):
 
     def test_link_sempre_do_site(self):
         api = "https://api-dash.use-tudu.com.br/r/"
-        self.assertEqual(fila.link_do_site(f"Acesse: {api}c1a-cp"), "Acesse: https://use-tudu.com.br/")
-        self.assertEqual(fila.link_do_site(f"{api}p9z-pp\n\nSAIR"), "https://use-tudu.com.br/tudu-professional\n\nSAIR")
-        self.assertEqual(fila.link_do_site(f"{api}g39097723"), "https://use-tudu.com.br/shared/39097723")
+        site = "https://use-tudu.com.br/r/"
+        self.assertEqual(fila.link_do_site(f"Acesse: {api}c1a-cp"), f"Acesse: {site}c1a-cp")
+        self.assertEqual(fila.link_do_site(f"{api}g39097723"), f"{site}g39097723")
+        longo = f"{site}c1a-cp-82676210-19/eyJh.eyJi.c2ln_-x\n\nSAIR"
+        self.assertEqual(fila.link_do_site(longo), longo)
         self.assertEqual(fila.link_do_site("https://use-tudu.com.br/"), "https://use-tudu.com.br/")
 
     def test_niveis_agenda_e_teto(self):

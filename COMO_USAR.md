@@ -106,7 +106,7 @@ O número do robô precisa ser administrador da comunidade. O servidor só liber
 
 ## Cliques nos links
 
-Com `LINK_RASTREIO_BASE` configurado no servidor, o link das mensagens passa pela API e o painel mostra quem clicou, por motivo, e quem ativou depois (cliente criou pedido, prestador mandou proposta). A prévia que o próprio WhatsApp gera não conta como clique.
+Com `LINK_RASTREIO_BASE` configurado no servidor, o link das mensagens passa pela API e o painel mostra quem clicou, por motivo, e quem ativou depois (cliente criou pedido, prestador mandou proposta). A prévia que o próprio WhatsApp gera não conta como clique. O robô mantém o link `use-tudu.com.br/r/...` na mensagem (é o que conta o clique), e o clique já abre a tela do assunto, como o chat do pedido.
 
 ## Levar para outro computador
 

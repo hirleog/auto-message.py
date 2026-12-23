@@ -267,17 +267,13 @@ def _chamar(cfg: dict, caminho: str, corpo: dict = None, espera: int = 60) -> di
         raise RuntimeError(f"Não consegui falar com o dashboard: {getattr(erro, 'reason', erro)}")
 
 
-_LINK_RASTREADO = re.compile(r"https://[^\s/]+/r/(?:(c|p)[0-9a-z]+-[a-z]{2}|g(\d+))\b")
+_LINK_RASTREADO = re.compile(r"https://[^\s/]+(?=/r/(?:[cp][0-9a-z]+-[a-z]{2}|g\d+))")
 _SITE = "https://use-tudu.com.br"
 
 
 def link_do_site(mensagem: str) -> str:
-    """O servidor pode mandar o link que passa pela API para contar cliques; quem recebe precisa ver o endereço do site."""
-    def trocar(m):
-        if m.group(2):
-            return f"{_SITE}/shared/{m.group(2)}"
-        return f"{_SITE}/" if m.group(1) == "c" else f"{_SITE}/tudu-professional"
-    return _LINK_RASTREADO.sub(trocar, mensagem)
+    """Quem recebe precisa ver o endereço do site. O caminho /r/ fica: é por ele que o clique é contado."""
+    return _LINK_RASTREADO.sub(_SITE, mensagem)
 
 
 def buscar(cfg: dict) -> tuple:
