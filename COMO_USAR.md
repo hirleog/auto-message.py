@@ -171,3 +171,7 @@ Quem já recebeu uma mensagem não recebe outra no mesmo dia. Depois disso, vale
 - A trava usa o histórico deste computador (pasta "registros"). Não apague essa pasta; ao trocar de computador, leve junto. O dashboard também tira da fila quem já foi chamado.
 
 A coluna **Pedido** mostra o número do pedido que motivou o aviso, para comparar no dashboard. Motivos sem pedido (cadastro, documentos) ficam em branco.
+
+## Feriados
+
+Em feriado nacional ou de São Paulo (incluindo a Sexta-feira Santa) nada é enviado, nem pela fila nem pelo grupo, mesmo no botão de envio. Carnaval e Corpus Christi são dias normais.

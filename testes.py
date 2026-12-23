@@ -208,6 +208,13 @@ class Testes(unittest.TestCase):
         self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 17, 21, 50), ate=fila.ATE_QUE_HORAS_COMUNIDADE))
         self.assertFalse(fila.dentro_do_horario(datetime(2026, 12, 17, 22, 0), ate=fila.ATE_QUE_HORAS_COMUNIDADE))
 
+    def test_feriado_sem_disparo(self):
+        for quando in (datetime(2026, 12, 25, 10), datetime(2027, 1, 1, 10), datetime(2027, 3, 26, 10), datetime(2027, 7, 9, 10)):
+            self.assertFalse(fila.dentro_do_horario(quando), quando)
+            self.assertFalse(fila.dentro_do_horario(quando, ate=fila.ATE_QUE_HORAS_COMUNIDADE), quando)
+        self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 24, 10)))
+        self.assertTrue(fila.dentro_do_horario(datetime(2026, 12, 26, 10)))
+
     def test_colunas_extras(self):
         with tempfile.TemporaryDirectory() as pasta:
             csv = Path(pasta) / "lista.csv"

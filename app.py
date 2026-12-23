@@ -1102,8 +1102,8 @@ class App(ctk.CTk):
         lote, motivo = [], ("nada", "")
         try:
             if not fila_do_dia.dentro_do_horario():
-                self._escrever("Fora do horário de envio (segunda a sábado, 8h às 20h). Nada enviado.", AVISO)
-                motivo = ("fora_do_horario", "Segunda a sábado, 8h às 20h.")
+                self._escrever("Fora do horário de envio (segunda a sábado, 8h às 20h, sem feriados). Nada enviado.", AVISO)
+                motivo = ("fora_do_horario", "Segunda a sábado, 8h às 20h, sem feriados.")
             else:
                 cfg = fila_do_dia.configuracao()
                 self._aplicar_fila(*fila_do_dia.buscar(cfg))
@@ -1206,7 +1206,7 @@ class App(ctk.CTk):
     def _horario_ok(self) -> bool:
         if fila_do_dia.dentro_do_horario():
             return True
-        messagebox.showwarning("Fora do horário", "A fila só é enviada de segunda a sábado, das 8h às 20h.")
+        messagebox.showwarning("Fora do horário", "A fila só é enviada de segunda a sábado, das 8h às 20h, e nunca em feriado.")
         return False
 
     def _enviar(self):

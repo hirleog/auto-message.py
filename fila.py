@@ -8,7 +8,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 
 import dados
@@ -238,10 +238,29 @@ def estado_da_chave() -> str:
 ATE_QUE_HORAS_COMUNIDADE = 22  # o grupo vai até mais tarde que as mensagens individuais
 
 
+# Nacionais e os de São Paulo, como (dia, mês). Carnaval e Corpus Christi são ponto facultativo e não entram.
+# A dash-api (comunidade-regras.ts) tem a mesma lista.
+FERIADOS_FIXOS = {(1, 1), (25, 1), (21, 4), (1, 5), (9, 7), (7, 9), (12, 10), (2, 11), (15, 11), (20, 11), (25, 12)}
+
+
+def _pascoa(ano: int) -> date:
+    a, b, c = ano % 19, ano // 100, ano % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    l = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes, dia = divmod(h + l - 7 * m + 114, 31)
+    return date(ano, mes, dia + 1)
+
+
+def feriado(dia: date) -> bool:
+    """Feriado não tem disparo nenhum, nem na fila nem na comunidade. Inclui a Sexta-feira Santa."""
+    return (dia.day, dia.month) in FERIADOS_FIXOS or dia == _pascoa(dia.year) - timedelta(days=2)
+
+
 def dentro_do_horario(agora: datetime = None, ate: int = 20) -> bool:
-    """Segunda a sábado, das 8h às 20h (a comunidade passa o seu próprio limite)."""
+    """Segunda a sábado, das 8h às 20h (a comunidade passa o seu próprio limite), nunca em feriado."""
     agora = agora or datetime.now()
-    return agora.weekday() != 6 and 8 <= agora.hour < ate
+    return agora.weekday() != 6 and not feriado(agora.date()) and 8 <= agora.hour < ate
 
 
 def _chamar(cfg: dict, caminho: str, corpo: dict = None, espera: int = 60) -> dict:
@@ -451,7 +470,7 @@ def historico_das_execucoes(agora: datetime, horario, dias: int = 21) -> list:
                                                  (agora - datetime.fromisoformat(e["id"])).total_seconds() > 4 * 3600):
                 resultado = "interrompido"
             linhas.append({**e, "resultado": resultado})
-        if chave < desde or dia.weekday() == 6:
+        if chave < desde or dia.weekday() == 6 or feriado(dia):
             continue
         for i, h in enumerate(horarios):
             proximo = horarios[i + 1] if i + 1 < len(horarios) else "99:99"
