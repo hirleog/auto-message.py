@@ -128,6 +128,7 @@ class Testes(unittest.TestCase):
         self.assertEqual(fila.link_do_site(f"{api}g39097723"), f"{site}g39097723")
         longo = f"{site}c1a-cp-82676210-19/eyJh.eyJi.c2ln_-x\n\nSAIR"
         self.assertEqual(fila.link_do_site(longo), longo)
+        self.assertEqual(fila.link_do_site("https://link.use-tudu.com.br/r/c1a-cp"), "https://link.use-tudu.com.br/r/c1a-cp")
         self.assertEqual(fila.link_do_site("https://use-tudu.com.br/"), "https://use-tudu.com.br/")
 
     def test_niveis_agenda_e_teto(self):
