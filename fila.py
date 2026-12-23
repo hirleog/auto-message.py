@@ -267,12 +267,13 @@ def _chamar(cfg: dict, caminho: str, corpo: dict = None, espera: int = 60) -> di
         raise RuntimeError(f"Não consegui falar com o dashboard: {getattr(erro, 'reason', erro)}")
 
 
-_LINK_RASTREADO = re.compile(r"https://[^\s/]+(?=/r/(?:[cp][0-9a-z]+-[a-z]{2}|g\d+))")
+_LINK_RASTREADO = re.compile(r"https://(?!link\.use-tudu\.com\.br/)[^\s/]+(?=/r/(?:[cp][0-9a-z]+-[a-z]{2}|g\d+))")
 _SITE = "https://use-tudu.com.br"
 
 
 def link_do_site(mensagem: str) -> str:
-    """Quem recebe precisa ver o endereço do site. O caminho /r/ fica: é por ele que o clique é contado."""
+    """Quem recebe precisa ver um endereço da Tudü, não o da API. O caminho /r/ fica: é por ele que o clique é contado.
+    link.use-tudu.com.br passa como está: o app não captura esse endereço, então o clique chega ao servidor."""
     return _LINK_RASTREADO.sub(_SITE, mensagem)
 
 
